@@ -8,7 +8,6 @@ import pytest
 from app.domain.alert_types import (
     ALERT_CATEGORY_DATA,
     ALERT_CATEGORY_DEVICE,
-    ALERT_TYPE_DAQ_OFFLINE,
     ALERT_TYPE_OFFLINE,
     ALERT_TYPE_OOR,
     ALERT_TYPE_STUCK,
@@ -22,6 +21,7 @@ from tools.random_alert_writer import (
     generate_statistics_rows,
     out_of_range_value,
     parse_alert_types,
+    parse_offline_sensors,
     threshold_triggers,
 )
 
@@ -54,6 +54,16 @@ def test_parse_alert_types_preserves_standard_order() -> None:
         parse_alert_types("未知预警")
 
 
+def test_parse_offline_sensors_requires_exactly_three_unique_sensors() -> None:
+    assert parse_offline_sensors("accl-01, accl-02, accl-03") == (
+        "accl-01",
+        "accl-02",
+        "accl-03",
+    )
+    with pytest.raises(Exception, match="恰好指定三个"):
+        parse_offline_sensors("accl-01,accl-02")
+
+
 def test_threshold_triggers_use_real_rule_bounds() -> None:
     rule = make_rule()
     triggers = threshold_triggers(rule, random.Random(1))
@@ -70,25 +80,19 @@ def test_threshold_triggers_use_real_rule_bounds() -> None:
         (ALERT_TYPE_STUCK, ALERT_CATEGORY_DATA),
         (ALERT_TYPE_OOR, ALERT_CATEGORY_DATA),
         (ALERT_TYPE_OFFLINE, ALERT_CATEGORY_DEVICE),
-        (ALERT_TYPE_DAQ_OFFLINE, ALERT_CATEGORY_DEVICE),
     ),
 )
 def test_generate_alert_uses_existing_real_channel(
     alert_type: str,
     category: int,
 ) -> None:
-    alert = generate_alert(make_rule(), (alert_type,), random.Random(2))
+    alert = generate_alert(make_rule(), alert_type, random.Random(2))
 
     assert alert.alert_type == alert_type
     assert alert.alert_category == category
-    if alert_type == ALERT_TYPE_DAQ_OFFLINE:
-        assert alert.sensor_no == "daq-01"
-        assert alert.channel == "__DAQ__"
-        assert alert.threshold_id is None
-    else:
-        assert alert.sensor_no == "accl-01"
-        assert alert.channel == "x"
-        assert alert.threshold_id == "threshold-1"
+    assert alert.sensor_no == "accl-01"
+    assert alert.channel == "x"
+    assert alert.threshold_id == "threshold-1"
 
 
 def test_out_of_range_value_is_outside_real_physical_range() -> None:

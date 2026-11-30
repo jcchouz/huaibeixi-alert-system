@@ -34,12 +34,10 @@ from app.core.config import Settings
 from app.domain.alert_types import (
     ALERT_CATEGORY_DATA,
     ALERT_CATEGORY_DEVICE,
-    ALERT_TYPE_DAQ_OFFLINE,
     ALERT_TYPE_OFFLINE,
     ALERT_TYPE_OOR,
     ALERT_TYPE_STUCK,
     ALERT_TYPE_THRESHOLD,
-    DEVICE_ALERT_TYPES,
     NON_THRESHOLD_ALERT_LEVEL,
 )
 
@@ -48,10 +46,10 @@ DEFAULT_INTERVAL_SECONDS = 3.0
 ALL_ALERT_TYPES = (
     ALERT_TYPE_THRESHOLD,
     ALERT_TYPE_OFFLINE,
-    ALERT_TYPE_DAQ_OFFLINE,
     ALERT_TYPE_STUCK,
     ALERT_TYPE_OOR,
 )
+DEFAULT_OFFLINE_SENSORS = ("accl-01", "accl-02", "accl-03")
 STAT_PERIODS = (("1m", 1), ("10m", 10))
 
 logger = logging.getLogger("random_alert_writer")
@@ -133,6 +131,18 @@ def parse_alert_types(value: str) -> tuple[str, ...]:
     return tuple(item for item in ALL_ALERT_TYPES if item in requested)
 
 
+def parse_offline_sensors(value: str) -> tuple[str, ...]:
+    """解析并校验固定的三个离线传感器编号。"""
+    sensors = tuple(
+        dict.fromkeys(
+            item.strip().lower() for item in value.split(",") if item.strip()
+        )
+    )
+    if len(sensors) != 3:
+        raise argparse.ArgumentTypeError("必须恰好指定三个离线传感器")
+    return sensors
+
+
 def build_parser() -> argparse.ArgumentParser:
     """构造命令行参数解析器。"""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -152,7 +162,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--alert-types",
         type=parse_alert_types,
         default=ALL_ALERT_TYPES,
-        help="逗号分隔的预警类型；默认包含全部五类",
+        help="逗号分隔的预警类型；默认包含三类数据预警和传感器离线",
+    )
+    parser.add_argument(
+        "--offline-sensors",
+        type=parse_offline_sensors,
+        default=DEFAULT_OFFLINE_SENSORS,
+        help="恰好三个允许产生传感器离线预警的真实传感器编号",
     )
     parser.add_argument(
         "--dry-run",
@@ -500,25 +516,16 @@ def build_rule_snapshot(alert: GeneratedAlert) -> dict[str, Any]:
 
 def generate_alert(
     rule: RealThreshold,
-    alert_types: Sequence[str],
+    selected_type: str,
     rng: random.Random,
 ) -> GeneratedAlert:
-    """根据真实通道生成一条随机预警。"""
-    selected_type = rng.choice(tuple(alert_types))
+    """根据指定预警类型和真实通道生成一条随机预警。"""
     threshold_id = rule.threshold_id
     sensor_no = rule.sensor_no
     channel = rule.channel
     alert_level = NON_THRESHOLD_ALERT_LEVEL
 
-    if selected_type == ALERT_TYPE_DAQ_OFFLINE:
-        if not rule.instrument_id:
-            selected_type = ALERT_TYPE_OFFLINE
-        else:
-            sensor_no = rule.instrument_id
-            channel = "__DAQ__"
-            threshold_id = None
-            trigger_val = 0.0
-    elif selected_type == ALERT_TYPE_THRESHOLD:
+    if selected_type == ALERT_TYPE_THRESHOLD:
         candidates = threshold_triggers(rule, rng)
         if candidates:
             alert_level, trigger_val = rng.choice(candidates)
@@ -533,7 +540,7 @@ def generate_alert(
 
     alert_category = (
         ALERT_CATEGORY_DEVICE
-        if selected_type in DEVICE_ALERT_TYPES
+        if selected_type == ALERT_TYPE_OFFLINE
         else ALERT_CATEGORY_DATA
     )
     alert = GeneratedAlert(
@@ -700,6 +707,26 @@ def run(args: argparse.Namespace, stop_requested: list[bool]) -> int:
         if not rules:
             raise RuntimeError("远端没有同时存在于 t_alert_threshold 和 t_sensor 的真实通道")
         logger.info("加载真实阈值通道 count=%d", len(rules))
+
+        offline_sensors = set(args.offline_sensors)
+        available_sensors = {rule.sensor_no.lower() for rule in rules}
+        missing_sensors = sorted(offline_sensors - available_sensors)
+        if missing_sensors:
+            raise RuntimeError(
+                f"离线传感器不存在或没有真实阈值通道：{', '.join(missing_sensors)}"
+            )
+        offline_rules = [
+            rule for rule in rules if rule.sensor_no.lower() in offline_sensors
+        ]
+        data_rules = [
+            rule for rule in rules if rule.sensor_no.lower() not in offline_sensors
+        ]
+        if ALERT_TYPE_OFFLINE in args.alert_types and not offline_rules:
+            raise RuntimeError("没有可生成传感器离线预警的真实通道")
+        data_alert_types = set(args.alert_types) - {ALERT_TYPE_OFFLINE}
+        if data_alert_types and not data_rules:
+            raise RuntimeError("没有可生成数据预警的非离线传感器通道")
+
         stat_targets = load_stat_targets(conn)
         if not stat_targets:
             raise RuntimeError("远端没有可生成统计记录的真实传感器通道")
@@ -715,6 +742,12 @@ def run(args: argparse.Namespace, stop_requested: list[bool]) -> int:
             session_start.isoformat(sep=" ", timespec="seconds"),
             ",".join(args.alert_types),
         )
+        logger.info(
+            "离线传感器 sensors=%s channels=%d data_channels=%d",
+            ",".join(args.offline_sensors),
+            len(offline_rules),
+            len(data_rules),
+        )
 
         rng = random.SystemRandom()
         written = 0
@@ -724,8 +757,14 @@ def run(args: argparse.Namespace, stop_requested: list[bool]) -> int:
         while not stop_requested[0] and (
             args.max_records == 0 or written < args.max_records
         ):
-            rule = rng.choice(rules)
-            alert = generate_alert(rule, args.alert_types, rng)
+            selected_type = rng.choice(args.alert_types)
+            rule_pool = (
+                offline_rules
+                if selected_type == ALERT_TYPE_OFFLINE
+                else data_rules
+            )
+            rule = rng.choice(rule_pool)
+            alert = generate_alert(rule, selected_type, rng)
             sequence = written + 1
             if args.dry_run:
                 logger.info(format_alert_message(alert, sequence, sequence))
