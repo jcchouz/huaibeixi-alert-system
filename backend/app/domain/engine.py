@@ -390,9 +390,13 @@ class AlertAnalyticsEngine:
                 )
 
                 # 合并数据库规则、派生元数据和默认检测参数。
+                canonical_sensor_no = str(
+                    sm.get("sensor_no") or d["sensor_no"] or sno_l
+                ).strip()
                 d.update(
                     {
                         "key": key,                                             # 通道唯一标识，格式为“传感器编号:通道”
+                        "sensor_no": canonical_sensor_no,                       # 保留传感器表中的原始编号大小写
                         "sensor_no_lower": sno_l,                               # 小写传感器编号，用于统一匹配
                         "sensor_name": sname,                                   # 传感器显示名称
                         "station_name": st_name,                                # 所属站点名称
@@ -1319,7 +1323,7 @@ class AlertAnalyticsEngine:
                 stat_rows.append(
                     (
                         uuid.uuid4().hex,
-                        rule["sensor_no_lower"],
+                        rule.get("sensor_no") or rule["sensor_no_lower"],
                         rule.get("channel") or "",
                         period_type,
                         window_start,

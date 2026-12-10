@@ -90,6 +90,7 @@ def test_statistics_batch_supplies_id_create_by_and_create_time(monkeypatch) -> 
     key = engine.make_key("sensor-1", "x")
     engine.channel_states[key] = {
         "key": key,
+        "sensor_no": "SENSOR-1",
         "sensor_no_lower": "sensor-1",
         "channel": "x",
     }
@@ -145,6 +146,7 @@ def test_statistics_batch_supplies_id_create_by_and_create_time(monkeypatch) -> 
     )
 
     assert len(captured["rows"]) == 1
+    assert captured["rows"][0][1] == "SENSOR-1"
     assert len(captured["rows"][0][0]) == 32
     assert "ON CONFLICT" not in captured["sql"]
     assert "'system', NOW()" in captured["template"]

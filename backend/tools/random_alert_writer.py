@@ -278,7 +278,7 @@ def load_stat_targets(conn: Any) -> list[StatTarget]:
     query = """
         WITH target_pairs AS (
             SELECT
-                LOWER(BTRIM(t.sensor_no)) AS sensor_no,
+                BTRIM(s.sensor_no) AS sensor_no,
                 COALESCE(BTRIM(t.channel), '') AS channel
             FROM public.t_alert_threshold AS t
             JOIN public.t_sensor AS s
@@ -286,7 +286,7 @@ def load_stat_targets(conn: Any) -> list[StatTarget]:
             WHERE BTRIM(t.sensor_no) <> ''
             UNION
             SELECT
-                LOWER(BTRIM(c.sensor_no)) AS sensor_no,
+                BTRIM(s.sensor_no) AS sensor_no,
                 COALESCE(BTRIM(c.monitor_code), '') AS channel
             FROM public.t_sensor_channel AS c
             JOIN public.t_sensor AS s
@@ -294,7 +294,7 @@ def load_stat_targets(conn: Any) -> list[StatTarget]:
             WHERE BTRIM(c.sensor_no) <> ''
             UNION
             SELECT
-                LOWER(BTRIM(s.sensor_no)) AS sensor_no,
+                BTRIM(s.sensor_no) AS sensor_no,
                 ''::text AS channel
             FROM public.t_sensor AS s
             WHERE BTRIM(s.sensor_no) <> ''
@@ -315,10 +315,10 @@ def load_stat_targets(conn: Any) -> list[StatTarget]:
             MAX(threshold.range_max) AS range_max
         FROM target_pairs AS target
         LEFT JOIN public.t_alert_threshold AS threshold
-          ON LOWER(BTRIM(threshold.sensor_no)) = target.sensor_no
+          ON LOWER(BTRIM(threshold.sensor_no)) = LOWER(target.sensor_no)
          AND COALESCE(BTRIM(threshold.channel), '') = target.channel
         GROUP BY target.sensor_no, target.channel
-        ORDER BY target.sensor_no, target.channel
+        ORDER BY LOWER(target.sensor_no), target.channel
     """
     with conn.cursor(cursor_factory=RealDictCursor) as cur:
         cur.execute(query)
