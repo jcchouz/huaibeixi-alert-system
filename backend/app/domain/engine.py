@@ -749,7 +749,7 @@ class AlertAnalyticsEngine:
                 """,
                 (
                     alert_id,
-                    sensor_no.lower(),
+                    sensor_no,
                     channel,
                     threshold_id,
                     alert_type,
@@ -1020,7 +1020,9 @@ class AlertAnalyticsEngine:
                 self._close_alert_incident(
                     cur,
                     active_map,
-                    sensor_no=rule["sensor_no_lower"],
+                    sensor_no=str(
+                        rule.get("sensor_no") or rule["sensor_no_lower"]
+                    ),
                     channel=rule.get("channel") or "",
                     alert_type=alert_type,
                     end_time=end_time,
@@ -1071,7 +1073,7 @@ class AlertAnalyticsEngine:
             active_map,
             triggered,
             rule=rule,
-            sensor_no=rule["sensor_no_lower"],
+            sensor_no=str(rule.get("sensor_no") or rule["sensor_no_lower"]),
             channel=rule.get("channel") or "",
             evaluation=evaluation,
             window_end=window_end,
@@ -1144,7 +1146,7 @@ class AlertAnalyticsEngine:
             # 没有样本的通道也必须继续推进，否则无法判定通道离线。
             for rule in rules:
                 key = rule["key"]
-                sensor_no = rule["sensor_no_lower"]
+                sensor_no = str(rule.get("sensor_no") or rule["sensor_no_lower"])
                 channel = rule.get("channel") or ""
                 samples = samples_by_key.get(key, [])
                 previous_last_seen = parse_datetime(rule.get("last_ts"))

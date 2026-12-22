@@ -7,9 +7,12 @@ from tools.continuous_simulator import (
     ChannelPlan,
     assign_alert_scenarios,
     env_bool,
+    load_channel_plans,
     out_of_range_target,
     parse_args,
+    periodic_alert_events,
     plan_key,
+    select_periodic_alert_schedule,
     should_skip,
     threshold_target,
 )
@@ -42,6 +45,7 @@ def channel_plan(
         channel=channel,
         instrument_id=instrument_id,
         sample_rate=1.0,
+        native_sample_rate=1.0,
         scenario="normal",
         base_value=base,
         amplitude=0.1,
@@ -168,6 +172,40 @@ def test_parse_args_accepts_timestamp_lead(monkeypatch) -> None:
     assert args.timestamp_lead_seconds == 3.0
 
 
+def test_parse_args_accepts_station(monkeypatch) -> None:
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["continuous_simulator.py", "--station", "淮北西站"],
+    )
+
+    args = parse_args()
+
+    assert args.station == "淮北西站"
+
+
+def test_parse_args_accepts_periodic_alert_schedule(monkeypatch) -> None:
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "continuous_simulator.py",
+            "--periodic-alerts",
+            "--max-sample-rate",
+            "1",
+        ],
+    )
+
+    args = parse_args()
+
+    assert args.periodic_alerts is True
+    assert args.other_alert_interval_seconds == 60
+    assert args.offline_alert_interval_seconds == 600
+    assert args.alert_duration_seconds == 8
+    assert args.offline_duration_seconds == 12
+    assert args.max_sample_rate == 1.0
+
+
 def test_parse_args_rejects_negative_timestamp_lead(monkeypatch) -> None:
     monkeypatch.setattr(
         sys,
@@ -177,3 +215,128 @@ def test_parse_args_rejects_negative_timestamp_lead(monkeypatch) -> None:
 
     with pytest.raises(SystemExit):
         parse_args()
+
+
+def test_load_channel_plans_filters_by_station(monkeypatch) -> None:
+    captured: dict[str, object] = {}
+
+    class FakeCursor:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def execute(self, query, params):
+            captured["query"] = query
+            captured["params"] = params
+
+        def fetchall(self):
+            return [
+                (
+                    "hbxz-sensor",
+                    "x",
+                    0.0,
+                    10.0,
+                    0.0,
+                    100.0,
+                    "100",
+                    "hbxz-instrument",
+                )
+            ]
+
+    class FakeConnection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def cursor(self):
+            return FakeCursor()
+
+    monkeypatch.setattr(
+        continuous_simulator.psycopg2,
+        "connect",
+        lambda *_args, **_kwargs: FakeConnection(),
+    )
+
+    plans = load_channel_plans("淮北西站", max_sample_rate=1.0)
+
+    assert captured["params"] == ("淮北西站", "淮北西站")
+    assert "JOIN public.t_station st" in str(captured["query"])
+    assert "LOWER(BTRIM(st.name))" in str(captured["query"])
+    assert len(plans) == 1
+    assert plans[0].sensor_no == "hbxz-sensor"
+    assert plans[0].sample_rate == 1.0
+    assert plans[0].native_sample_rate == 100.0
+
+
+def test_select_periodic_alert_schedule_uses_distinct_real_channels() -> None:
+    plans = [
+        channel_plan("sensor-a", "x", "instrument-a", level1_upper=8.0),
+        channel_plan("sensor-b", "x", "instrument-a", level1_upper=8.0),
+        channel_plan("sensor-c", "x", "instrument-b", level1_upper=8.0),
+        channel_plan("sensor-d", "x", "instrument-b", level1_upper=8.0),
+    ]
+
+    schedule = select_periodic_alert_schedule(plans)
+
+    assert set(schedule) == {"threshold", "stuck", "oor", "offline"}
+    assert len({plan_key(plan) for plan in schedule.values()}) == 4
+    assert schedule["stuck"].amplitude == 0.0
+    assert schedule["offline"].scenario == "sensor_offline"
+
+
+def test_periodic_alert_schedule_can_disable_offline() -> None:
+    plans = [
+        channel_plan("sensor-a", "x", "instrument-a", level1_upper=8.0),
+        channel_plan("sensor-b", "x", "instrument-a", level1_upper=8.0),
+        channel_plan("sensor-c", "x", "instrument-b", level1_upper=8.0),
+    ]
+
+    schedule = select_periodic_alert_schedule(plans, include_offline=False)
+
+    assert set(schedule) == {"threshold", "stuck", "oor"}
+    events = periodic_alert_events(
+        schedule,
+        600,
+        other_interval_seconds=60,
+        offline_interval_seconds=600,
+        alert_duration_seconds=8,
+        offline_duration_seconds=12,
+    )
+    assert [event.kind for event in events] == ["threshold"]
+
+
+def test_periodic_alert_events_follow_minute_and_ten_minute_intervals() -> None:
+    plans = [
+        channel_plan("sensor-a", "x", "instrument-a", level1_upper=8.0),
+        channel_plan("sensor-b", "x", "instrument-a", level1_upper=8.0),
+        channel_plan("sensor-c", "x", "instrument-b", level1_upper=8.0),
+        channel_plan("sensor-d", "x", "instrument-b", level1_upper=8.0),
+    ]
+    schedule = select_periodic_alert_schedule(plans)
+    kwargs = {
+        "other_interval_seconds": 60,
+        "offline_interval_seconds": 600,
+        "alert_duration_seconds": 8,
+        "offline_duration_seconds": 12,
+    }
+
+    assert periodic_alert_events(schedule, 59, **kwargs) == []
+    assert [
+        event.kind for event in periodic_alert_events(schedule, 60, **kwargs)
+    ] == ["threshold"]
+    assert [
+        event.kind for event in periodic_alert_events(schedule, 120, **kwargs)
+    ] == ["stuck"]
+    assert [
+        event.kind for event in periodic_alert_events(schedule, 180, **kwargs)
+    ] == ["oor"]
+    assert [
+        event.kind for event in periodic_alert_events(schedule, 240, **kwargs)
+    ] == ["threshold"]
+    assert [
+        event.kind for event in periodic_alert_events(schedule, 600, **kwargs)
+    ] == ["threshold", "offline"]

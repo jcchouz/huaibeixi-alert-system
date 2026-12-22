@@ -2,8 +2,9 @@
 """持续向远端写入随机预警和统计记录。
 
 脚本固定连接 82.156.158.31 数据库，并从远端已有的
-``t_alert_threshold``、``t_sensor`` 记录中选择真实传感器和通道。
-脚本每 3 秒向 ``t_alert_record`` 写入一条随机预警，并在每个完整
+``t_alert_threshold``、``t_sensor`` 记录中选择目标站点的真实传感器和通道。
+脚本默认每 10 分钟向 ``t_alert_record`` 写入一条随机数据预警，传感器离线
+预警默认每小时写入一次，并在每个完整
 1 分钟、10 分钟窗口向 ``t_stat_record`` 写入所有真实传感器通道的随机统计。
 脚本不创建或修改传感器、通道和阈值。
 """
@@ -13,6 +14,7 @@ from __future__ import annotations
 import argparse
 import logging
 import math
+import os
 import random
 import signal
 import sys
@@ -42,14 +44,15 @@ from app.domain.alert_types import (
 )
 
 REMOTE_DB_HOST = "82.156.158.31"
-DEFAULT_INTERVAL_SECONDS = 3.0
+DEFAULT_ALERT_INTERVAL_SECONDS = 600.0
+DEFAULT_OFFLINE_INTERVAL_SECONDS = 3600.0
+DEFAULT_OFFLINE_SENSOR_COUNT = 3
 ALL_ALERT_TYPES = (
     ALERT_TYPE_THRESHOLD,
     ALERT_TYPE_OFFLINE,
     ALERT_TYPE_STUCK,
     ALERT_TYPE_OOR,
 )
-DEFAULT_OFFLINE_SENSORS = ("accl-01", "accl-02", "accl-03")
 STAT_PERIODS = (("1m", 1), ("10m", 10))
 
 logger = logging.getLogger("random_alert_writer")
@@ -143,14 +146,61 @@ def parse_offline_sensors(value: str) -> tuple[str, ...]:
     return sensors
 
 
+def select_offline_sensors(rules: Sequence[RealThreshold]) -> tuple[str, ...]:
+    """从目标站点真实通道中默认选取三个离线传感器。"""
+    sensors = tuple(dict.fromkeys(rule.sensor_no for rule in rules))
+    if len(sensors) < DEFAULT_OFFLINE_SENSOR_COUNT:
+        raise ValueError("目标站点真实传感器不足三个，无法生成传感器离线预警")
+    return sensors[:DEFAULT_OFFLINE_SENSOR_COUNT]
+
+
+def select_due_alert_group(
+    next_alert_at: dict[str, float],
+    now: float,
+) -> str | None:
+    """返回当前到期的预警分组；同时到期时优先处理传感器离线。"""
+    priorities = {"offline": 0, "data": 1}
+    due_groups = [
+        (deadline, priorities.get(group, 99), group)
+        for group, deadline in next_alert_at.items()
+        if deadline <= now
+    ]
+    if not due_groups:
+        return None
+    return min(due_groups)[2]
+
+
+def initial_alert_delay(
+    last_alert_at: datetime | None,
+    current_time: datetime,
+    interval_seconds: float,
+) -> float:
+    """计算距上一条同类随机预警满足间隔还需要等待的秒数。"""
+    if last_alert_at is None:
+        return 0.0
+    elapsed = max(0.0, (current_time - last_alert_at).total_seconds())
+    return max(0.0, interval_seconds - elapsed)
+
+
 def build_parser() -> argparse.ArgumentParser:
     """构造命令行参数解析器。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
+        "--station",
+        help="目标站点名称或编码；默认读取 STATION_NAME",
+    )
+    parser.add_argument(
         "--interval-seconds",
+        dest="alert_interval_seconds",
         type=positive_float,
-        default=DEFAULT_INTERVAL_SECONDS,
-        help="写入间隔秒数，默认 3 秒",
+        default=DEFAULT_ALERT_INTERVAL_SECONDS,
+        help="非离线预警写入间隔秒数，默认 600 秒",
+    )
+    parser.add_argument(
+        "--offline-interval-seconds",
+        type=positive_float,
+        default=DEFAULT_OFFLINE_INTERVAL_SECONDS,
+        help="传感器离线预警写入间隔秒数，默认 3600 秒",
     )
     parser.add_argument(
         "--max-records",
@@ -167,13 +217,18 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--offline-sensors",
         type=parse_offline_sensors,
-        default=DEFAULT_OFFLINE_SENSORS,
-        help="恰好三个允许产生传感器离线预警的真实传感器编号",
+        default=None,
+        help="恰好三个允许产生传感器离线预警的真实传感器编号；默认从目标站点自动选择",
     )
     parser.add_argument(
         "--dry-run",
         action="store_true",
         help="只读取真实通道并打印生成的预警，不写数据库",
+    )
+    parser.add_argument(
+        "--skip-statistics",
+        action="store_true",
+        help="只写随机预警，不生成 t_stat_record 随机统计",
     )
     parser.add_argument(
         "--log-file",
@@ -208,9 +263,11 @@ def configure_logging(log_file: Path | None) -> Path:
 
 
 def build_settings() -> Settings:
-    """加载本地连接参数，并强制把数据库地址替换为远端地址。"""
+    """加载连接参数；未显式指定数据库地址时使用远端默认地址。"""
     settings = Settings()
-    return settings.model_copy(update={"db_host": REMOTE_DB_HOST})
+    if not os.getenv("DB_HOST", "").strip():
+        settings = settings.model_copy(update={"db_host": REMOTE_DB_HOST})
+    return settings
 
 
 def number_or_none(value: Any) -> float | None:
@@ -218,8 +275,8 @@ def number_or_none(value: Any) -> float | None:
     return float(value) if value is not None else None
 
 
-def load_real_thresholds(conn: Any) -> list[RealThreshold]:
-    """读取同时存在于阈值表和传感器表中的真实通道。"""
+def load_real_thresholds(conn: Any, station_name: str) -> list[RealThreshold]:
+    """读取目标站点同时存在于阈值表和传感器表中的真实通道。"""
     query = """
         SELECT
             t.id AS threshold_id,
@@ -240,11 +297,21 @@ def load_real_thresholds(conn: Any) -> list[RealThreshold]:
         FROM public.t_alert_threshold AS t
         JOIN public.t_sensor AS s
           ON LOWER(BTRIM(s.sensor_no)) = LOWER(BTRIM(t.sensor_no))
+        JOIN public.t_collect_instrument AS ci
+          ON ci.id = s.instrument_id
+        JOIN public.t_collect_box AS cb
+          ON cb.id = ci.box_id
+        JOIN public.t_station AS st
+          ON st.number = cb.station
         WHERE BTRIM(t.sensor_no) <> ''
+          AND (
+              LOWER(BTRIM(st.name)) = LOWER(BTRIM(%s))
+              OR UPPER(BTRIM(st.number)) = UPPER(BTRIM(%s))
+          )
         ORDER BY LOWER(BTRIM(t.sensor_no)), COALESCE(BTRIM(t.channel), '')
     """
     with conn.cursor(cursor_factory=RealDictCursor) as cur:
-        cur.execute(query)
+        cur.execute(query, (station_name, station_name))
         rows = [dict(row) for row in cur.fetchall()]
 
     return [
@@ -273,16 +340,33 @@ def load_real_thresholds(conn: Any) -> list[RealThreshold]:
     ]
 
 
-def load_stat_targets(conn: Any) -> list[StatTarget]:
-    """加载全部真实传感器通道，并补充阈值表中的可配置通道。"""
+def load_stat_targets(conn: Any, station_name: str) -> list[StatTarget]:
+    """加载目标站点的全部真实传感器通道，并补充阈值表中的可配置通道。"""
     query = """
-        WITH target_pairs AS (
+        WITH station_sensors AS (
+            SELECT BTRIM(s.sensor_no) AS sensor_no
+            FROM public.t_sensor AS s
+            JOIN public.t_collect_instrument AS ci
+              ON ci.id = s.instrument_id
+            JOIN public.t_collect_box AS cb
+              ON cb.id = ci.box_id
+            JOIN public.t_station AS st
+              ON st.number = cb.station
+            WHERE BTRIM(s.sensor_no) <> ''
+              AND (
+                  LOWER(BTRIM(st.name)) = LOWER(BTRIM(%s))
+                  OR UPPER(BTRIM(st.number)) = UPPER(BTRIM(%s))
+              )
+        ),
+        target_pairs AS (
             SELECT
                 BTRIM(s.sensor_no) AS sensor_no,
                 COALESCE(BTRIM(t.channel), '') AS channel
             FROM public.t_alert_threshold AS t
             JOIN public.t_sensor AS s
               ON LOWER(BTRIM(s.sensor_no)) = LOWER(BTRIM(t.sensor_no))
+            JOIN station_sensors AS ss
+              ON LOWER(ss.sensor_no) = LOWER(BTRIM(s.sensor_no))
             WHERE BTRIM(t.sensor_no) <> ''
             UNION
             SELECT
@@ -291,12 +375,16 @@ def load_stat_targets(conn: Any) -> list[StatTarget]:
             FROM public.t_sensor_channel AS c
             JOIN public.t_sensor AS s
               ON LOWER(BTRIM(s.sensor_no)) = LOWER(BTRIM(c.sensor_no))
+            JOIN station_sensors AS ss
+              ON LOWER(ss.sensor_no) = LOWER(BTRIM(s.sensor_no))
             WHERE BTRIM(c.sensor_no) <> ''
             UNION
             SELECT
                 BTRIM(s.sensor_no) AS sensor_no,
                 ''::text AS channel
             FROM public.t_sensor AS s
+            JOIN station_sensors AS ss
+              ON LOWER(ss.sensor_no) = LOWER(BTRIM(s.sensor_no))
             WHERE BTRIM(s.sensor_no) <> ''
               AND NOT EXISTS (
                   SELECT 1
@@ -321,7 +409,7 @@ def load_stat_targets(conn: Any) -> list[StatTarget]:
         ORDER BY LOWER(target.sensor_no), target.channel
     """
     with conn.cursor(cursor_factory=RealDictCursor) as cur:
-        cur.execute(query)
+        cur.execute(query, (station_name, station_name))
         rows = [dict(row) for row in cur.fetchall()]
 
     return [
@@ -663,6 +751,53 @@ def database_identity(conn: Any) -> str:
     return f"database={row[0]} user={row[1]} server_version={row[2]}"
 
 
+def load_last_random_alert_times(
+    conn: Any,
+    station_name: str,
+) -> dict[str, datetime | None]:
+    """读取目标站点上一条随机离线预警和非离线预警的创建时间。"""
+    query = """
+        SELECT
+            MAX(r.create_time) FILTER (
+                WHERE r.alert_type = %s
+            ) AS last_offline,
+            MAX(r.create_time) FILTER (
+                WHERE r.alert_type <> %s
+            ) AS last_data
+        FROM public.t_alert_record AS r
+        JOIN public.t_sensor AS s
+          ON LOWER(BTRIM(s.sensor_no)) = LOWER(BTRIM(r.sensor_no))
+        JOIN public.t_collect_instrument AS ci
+          ON ci.id = s.instrument_id
+        JOIN public.t_collect_box AS cb
+          ON cb.id = ci.box_id
+        JOIN public.t_station AS st
+          ON st.number = cb.station
+        WHERE r.rule_snapshot->>'generator' = 'random_alert_writer'
+          AND (
+              LOWER(BTRIM(st.name)) = LOWER(BTRIM(%s))
+              OR UPPER(BTRIM(st.number)) = UPPER(BTRIM(%s))
+          )
+    """
+    with conn.cursor(cursor_factory=RealDictCursor) as cur:
+        cur.execute(
+            query,
+            (
+                ALERT_TYPE_OFFLINE,
+                ALERT_TYPE_OFFLINE,
+                station_name,
+                station_name,
+            ),
+        )
+        row = cur.fetchone()
+    if row is None:
+        return {"offline": None, "data": None}
+    return {
+        "offline": row["last_offline"],
+        "data": row["last_data"],
+    }
+
+
 def format_alert_message(
     alert: GeneratedAlert,
     sequence: int,
@@ -688,12 +823,14 @@ def run(args: argparse.Namespace, stop_requested: list[bool]) -> int:
     """建立远端连接并持续写入随机预警。"""
     log_file = configure_logging(args.log_file)
     settings = build_settings()
+    target_station = (args.station or settings.station_name).strip()
     logger.info(
-        "启动 target=%s:%s/%s user=%s dry_run=%s log_file=%s",
+        "启动 target=%s:%s/%s user=%s station=%s dry_run=%s log_file=%s",
         settings.db_host,
         settings.db_port,
         settings.db_name,
         settings.db_user,
+        target_station,
         args.dry_run,
         log_file,
     )
@@ -703,12 +840,20 @@ def run(args: argparse.Namespace, stop_requested: list[bool]) -> int:
         application_name="random_alert_writer",
     ) as conn:
         logger.info("连接成功 %s", database_identity(conn))
-        rules = load_real_thresholds(conn)
+        rules = load_real_thresholds(conn, target_station)
         if not rules:
-            raise RuntimeError("远端没有同时存在于 t_alert_threshold 和 t_sensor 的真实通道")
-        logger.info("加载真实阈值通道 count=%d", len(rules))
+            raise RuntimeError(
+                f"目标站点 {target_station} 没有同时存在于 "
+                "t_alert_threshold 和 t_sensor 的真实通道"
+            )
+        logger.info("加载真实阈值通道 station=%s count=%d", target_station, len(rules))
 
-        offline_sensors = set(args.offline_sensors)
+        offline_sensor_values = args.offline_sensors
+        if ALERT_TYPE_OFFLINE in args.alert_types and not offline_sensor_values:
+            offline_sensor_values = select_offline_sensors(rules)
+        offline_sensors = {
+            sensor.lower() for sensor in (offline_sensor_values or ())
+        }
         available_sensors = {rule.sensor_no.lower() for rule in rules}
         missing_sensors = sorted(offline_sensors - available_sensors)
         if missing_sensors:
@@ -723,20 +868,42 @@ def run(args: argparse.Namespace, stop_requested: list[bool]) -> int:
         ]
         if ALERT_TYPE_OFFLINE in args.alert_types and not offline_rules:
             raise RuntimeError("没有可生成传感器离线预警的真实通道")
-        data_alert_types = set(args.alert_types) - {ALERT_TYPE_OFFLINE}
+        data_alert_types = tuple(
+            alert_type
+            for alert_type in args.alert_types
+            if alert_type != ALERT_TYPE_OFFLINE
+        )
         if data_alert_types and not data_rules:
             raise RuntimeError("没有可生成数据预警的非离线传感器通道")
 
-        stat_targets = load_stat_targets(conn)
-        if not stat_targets:
-            raise RuntimeError("远端没有可生成统计记录的真实传感器通道")
-        logger.info(
-            "加载统计目标 count=%d sensors=%d",
-            len(stat_targets),
-            len({target.sensor_no for target in stat_targets}),
-        )
+        stat_targets: list[StatTarget] = []
+        if args.skip_statistics:
+            logger.info("随机统计写入已关闭，仅写入随机预警")
+        else:
+            stat_targets = load_stat_targets(conn, target_station)
+            if not stat_targets:
+                raise RuntimeError(
+                    f"目标站点 {target_station} 没有可生成统计记录的真实传感器通道"
+                )
+            logger.info(
+                "加载统计目标 station=%s count=%d sensors=%d",
+                target_station,
+                len(stat_targets),
+                len({target.sensor_no for target in stat_targets}),
+            )
 
         session_start = database_now(conn)
+        last_alert_times = load_last_random_alert_times(conn, target_station)
+        offline_delay = initial_alert_delay(
+            last_alert_times.get("offline"),
+            session_start,
+            args.offline_interval_seconds,
+        )
+        data_delay = initial_alert_delay(
+            last_alert_times.get("data"),
+            session_start,
+            args.alert_interval_seconds,
+        )
         logger.info(
             "测试开始 database_time=%s alert_types=%s",
             session_start.isoformat(sep=" ", timespec="seconds"),
@@ -744,73 +911,109 @@ def run(args: argparse.Namespace, stop_requested: list[bool]) -> int:
         )
         logger.info(
             "离线传感器 sensors=%s channels=%d data_channels=%d",
-            ",".join(args.offline_sensors),
+            ",".join(offline_sensor_values or ()),
             len(offline_rules),
             len(data_rules),
+        )
+        logger.info(
+            "预警调度 offline_interval_seconds=%s alert_interval_seconds=%s "
+            "offline_delay_seconds=%.3f data_delay_seconds=%.3f",
+            args.offline_interval_seconds,
+            args.alert_interval_seconds,
+            offline_delay,
+            data_delay,
         )
 
         rng = random.SystemRandom()
         written = 0
         statistics_written = 0
         last_stat_boundaries: dict[str, datetime] = {}
-        next_tick = time.monotonic()
+        start_monotonic = time.monotonic()
+        next_alert_at: dict[str, float] = {}
+        if ALERT_TYPE_OFFLINE in args.alert_types:
+            next_alert_at["offline"] = start_monotonic + offline_delay
+        if data_alert_types:
+            next_alert_at["data"] = start_monotonic + data_delay
+        next_statistics_check_at = (
+            None if args.skip_statistics else start_monotonic
+        )
+
         while not stop_requested[0] and (
             args.max_records == 0 or written < args.max_records
         ):
-            selected_type = rng.choice(args.alert_types)
-            rule_pool = (
-                offline_rules
-                if selected_type == ALERT_TYPE_OFFLINE
-                else data_rules
+            now_monotonic = time.monotonic()
+            if (
+                next_statistics_check_at is not None
+                and now_monotonic >= next_statistics_check_at
+            ):
+                iteration_now = database_now(conn)
+                for period_type, minutes in STAT_PERIODS:
+                    boundary = floor_window_start(iteration_now, minutes)
+                    if last_stat_boundaries.get(period_type) == boundary:
+                        continue
+                    window_start = boundary - timedelta(minutes=minutes)
+                    stat_rows = generate_statistics_rows(
+                        stat_targets,
+                        period_type=period_type,
+                        minutes=minutes,
+                        window_start=window_start,
+                        rng=rng,
+                    )
+                    if args.dry_run:
+                        inserted = len(stat_rows)
+                    else:
+                        inserted = insert_statistics(conn, stat_rows)
+                    statistics_written += inserted
+                    last_stat_boundaries[period_type] = boundary
+                    logger.info(
+                        "统计%s period=%s window_start=%s window_end=%s rows=%d",
+                        "生成" if args.dry_run else "写入",
+                        period_type,
+                        window_start.isoformat(sep=" ", timespec="seconds"),
+                        (
+                            window_start + timedelta(minutes=minutes)
+                        ).isoformat(sep=" ", timespec="seconds"),
+                        inserted,
+                    )
+                next_statistics_check_at = time.monotonic() + 1.0
+
+            alert_group = select_due_alert_group(
+                next_alert_at,
+                time.monotonic(),
             )
-            rule = rng.choice(rule_pool)
-            alert = generate_alert(rule, selected_type, rng)
-            sequence = written + 1
-            if args.dry_run:
-                logger.info(format_alert_message(alert, sequence, sequence))
-            else:
-                row = insert_alert(conn, alert)
-                logger.info(format_alert_message(alert, sequence, sequence, row))
-            written = sequence
-
-            iteration_now = database_now(conn)
-            for period_type, minutes in STAT_PERIODS:
-                boundary = floor_window_start(iteration_now, minutes)
-                if last_stat_boundaries.get(period_type) == boundary:
-                    continue
-                window_start = boundary - timedelta(minutes=minutes)
-                stat_rows = generate_statistics_rows(
-                    stat_targets,
-                    period_type=period_type,
-                    minutes=minutes,
-                    window_start=window_start,
-                    rng=rng,
-                )
-                if args.dry_run:
-                    inserted = len(stat_rows)
+            if alert_group is not None:
+                if alert_group == "offline":
+                    selected_type = ALERT_TYPE_OFFLINE
+                    rule_pool = offline_rules
+                    next_alert_at["offline"] += args.offline_interval_seconds
                 else:
-                    inserted = insert_statistics(conn, stat_rows)
-                statistics_written += inserted
-                last_stat_boundaries[period_type] = boundary
-                logger.info(
-                    "统计%s period=%s window_start=%s window_end=%s rows=%d",
-                    "生成" if args.dry_run else "写入",
-                    period_type,
-                    window_start.isoformat(sep=" ", timespec="seconds"),
-                    (
-                        window_start + timedelta(minutes=minutes)
-                    ).isoformat(sep=" ", timespec="seconds"),
-                    inserted,
-                )
+                    selected_type = rng.choice(data_alert_types)
+                    rule_pool = data_rules
+                    next_alert_at["data"] += args.alert_interval_seconds
 
-            if args.max_records and written >= args.max_records:
-                break
-            next_tick += args.interval_seconds
-            sleep_seconds = next_tick - time.monotonic()
+                rule = rng.choice(rule_pool)
+                alert = generate_alert(rule, selected_type, rng)
+                sequence = written + 1
+                if args.dry_run:
+                    logger.info(format_alert_message(alert, sequence, sequence))
+                else:
+                    row = insert_alert(conn, alert)
+                    logger.info(
+                        format_alert_message(alert, sequence, sequence, row)
+                    )
+                written = sequence
+                if args.max_records and written >= args.max_records:
+                    break
+                continue
+
+            wakeup_times = [
+                *next_alert_at.values(),
+            ]
+            if next_statistics_check_at is not None:
+                wakeup_times.append(next_statistics_check_at)
+            sleep_seconds = min(wakeup_times) - time.monotonic()
             if sleep_seconds > 0:
-                time.sleep(sleep_seconds)
-            elif written < args.max_records or args.max_records == 0:
-                logger.warning("写入耗时超过间隔，已出现 %.3f 秒积压", -sleep_seconds)
+                time.sleep(min(sleep_seconds, 1.0))
 
         session_end = database_now(conn)
         stop_reason = "signal" if stop_requested[0] else "completed"

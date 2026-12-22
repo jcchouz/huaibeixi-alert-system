@@ -76,6 +76,7 @@ def test_offline_alert_uses_force_refresh_for_new_incident() -> None:
     key = engine.make_key("sensor-1", "x")
     rule = {
         "key": key,
+        "sensor_no": "SENSOR-1",
         "sensor_no_lower": "sensor-1",
         "channel": "x",
         "instrument_id": None,
@@ -103,3 +104,4 @@ def test_offline_alert_uses_force_refresh_for_new_incident() -> None:
 
     assert calls[0]["alert_type"] == ALERT_TYPE_OFFLINE
     assert calls[0]["force_refresh"] is True
+    assert calls[0]["sensor_no"] == "SENSOR-1"

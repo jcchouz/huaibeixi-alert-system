@@ -61,6 +61,38 @@ def test_handled_alert_is_not_reused_for_a_new_incident() -> None:
     assert "alert_function" in insert_sql
 
 
+def test_alert_insert_preserves_sensor_no_case() -> None:
+    cursor = RecordingCursor()
+    engine = AlertAnalyticsEngine()
+
+    engine._upsert_alert_incident(
+        cursor,
+        sensor_no="MiXeD-01",
+        channel="x",
+        threshold_id="threshold-1",
+        alert_type=ALERT_TYPE_THRESHOLD,
+        alert_level=3,
+        trigger_val=12.0,
+        fire_time=datetime(2026, 12, 22, 15, 0, 0),
+    )
+
+    _, select_params = next(
+        (sql, params)
+        for sql, params in cursor.executions
+        if "SELECT id" in sql
+    )
+    assert select_params is not None
+    assert select_params[0] == "mixed-01"
+
+    _, insert_params = next(
+        (sql, params)
+        for sql, params in cursor.executions
+        if "INSERT INTO public.t_alert_record" in sql
+    )
+    assert insert_params is not None
+    assert insert_params[1] == "MiXeD-01"
+
+
 def test_alert_function_is_written_to_new_and_existing_incidents() -> None:
     class ExistingAlertCursor(RecordingCursor):
         def fetchone(self) -> dict[str, Any] | None:

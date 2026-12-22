@@ -1,7 +1,8 @@
 #!/usr/bin/env python
 """持续向 t_monitor 写入模拟桥梁监测数据。
 
-采样频率从 ``t_sensor.frequency`` 读取。
+采样频率从 ``t_sensor.frequency`` 读取，默认只加载指定站点的真实传感器通道。
+未显式设置 ``DB_HOST`` 时固定连接 ``82.156.158.31``。
 
 包含的预警场景均由 ``t_alert_threshold`` 中当前存在的真实通道动态生成：
   * 阈值超限
@@ -10,7 +11,7 @@
   * 传感器离线
   * 采集仪离线
 
-各类场景由 ``ENABLE_*_ALERT`` 环境变量单独控制，未设置时默认全部开启。
+各类场景由 ``ENABLE_*_ALERT`` 环境变量单独控制，未设置时默认全部关闭。
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ from collections import defaultdict
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 import psycopg2
 from psycopg2.extras import execute_values
@@ -35,10 +36,23 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from app.core.config import get_settings
+from app.core.config import Settings
 from app.domain.alert_rules.base import parse_frequency_hz
 
-DSN = get_settings().dsn
+REMOTE_DB_HOST = "82.156.158.31"
+
+
+def build_settings() -> Settings:
+    """加载连接配置；未显式指定数据库地址时使用 82.156.158.31。"""
+    settings = Settings()
+    if not os.getenv("DB_HOST", "").strip():
+        settings = settings.model_copy(update={"db_host": REMOTE_DB_HOST})
+    return settings
+
+
+SETTINGS = build_settings()
+DSN = SETTINGS.dsn
+DEFAULT_STATION_NAME = SETTINGS.station_name
 
 # 离线场景不写采样数据，由后端根据 t_monitor 中的缺测情况独立判定。
 OFFLINE_SCENARIOS = {"sensor_offline", "daq_offline"}
@@ -82,6 +96,8 @@ class ChannelPlan:
     channel: str
     instrument_id: str
     sample_rate: float
+    # t_sensor.frequency 对应的原生频率，用于按后端确认逻辑选择受控异常通道。
+    native_sample_rate: float
     scenario: str
     base_value: float
     # 波形振幅缩放系数，单位与监测值一致；置为 0 时输出不变的死值。
@@ -92,6 +108,14 @@ class ChannelPlan:
     level1_upper: float | None
     range_min: float | None
     range_max: float | None
+
+
+@dataclass(frozen=True)
+class PeriodicAlertEvent:
+    """周期异常在一个采样秒内对应的预警场景和通道。"""
+
+    kind: str
+    plan: ChannelPlan
 
 
 def plan_key(plan: ChannelPlan) -> tuple[str, str]:
@@ -253,20 +277,130 @@ def assign_alert_scenarios(plans: list[ChannelPlan]) -> list[ChannelPlan]:
     return assigned
 
 
-def load_channel_plans() -> list[ChannelPlan]:
-    """加载阈值和传感器元数据，并生成模拟计划。"""
+def select_periodic_alert_schedule(
+    plans: Sequence[ChannelPlan],
+    *,
+    include_offline: bool = True,
+) -> dict[str, ChannelPlan]:
+    """为周期预警选择互不重复的真实通道和异常波形。"""
+    used_keys: set[tuple[str, str]] = set()
+
+    def choose(predicate: Any) -> ChannelPlan:
+        candidates = [
+            plan
+            for plan in plans
+            if plan_key(plan) not in used_keys and predicate(plan)
+        ]
+        if not candidates:
+            raise ValueError("目标站点缺少可生成周期预警的真实通道")
+        candidate = min(
+            candidates,
+            key=lambda plan: (abs(plan.native_sample_rate - 1.0), plan_key(plan)),
+        )
+        used_keys.add(plan_key(candidate))
+        return candidate
+
+    threshold_plan = choose(lambda plan: threshold_target(plan) is not None)
+    threshold = threshold_target(threshold_plan)
+    assert threshold is not None
+    threshold_base, threshold_amplitude = threshold
+
+    stuck_plan = choose(lambda plan: plan.native_sample_rate >= 1.0)
+    oor_plan = choose(lambda plan: out_of_range_target(plan) is not None)
+    oor = out_of_range_target(oor_plan)
+    assert oor is not None
+    oor_base, oor_amplitude = oor
+
+    schedule = {
+        "threshold": replace(
+            threshold_plan,
+            scenario="threshold",
+            base_value=threshold_base,
+            amplitude=threshold_amplitude,
+        ),
+        "stuck": replace(
+            stuck_plan,
+            scenario="stuck",
+            amplitude=0.0,
+        ),
+        "oor": replace(
+            oor_plan,
+            scenario="oor",
+            base_value=oor_base,
+            amplitude=oor_amplitude,
+        ),
+    }
+    if include_offline:
+        offline_plan = choose(lambda plan: plan.native_sample_rate >= 1.0)
+        schedule["offline"] = replace(
+            offline_plan,
+            scenario="sensor_offline",
+        )
+    return schedule
+
+
+def periodic_alert_events(
+    schedule: dict[str, ChannelPlan],
+    second_index: int,
+    *,
+    other_interval_seconds: int,
+    offline_interval_seconds: int,
+    alert_duration_seconds: int,
+    offline_duration_seconds: int,
+) -> list[PeriodicAlertEvent]:
+    """返回当前模拟秒应触发的周期预警事件。"""
+    events: list[PeriodicAlertEvent] = []
+    if second_index >= other_interval_seconds:
+        offset = (second_index - other_interval_seconds) % other_interval_seconds
+        if offset < alert_duration_seconds:
+            cycle = (
+                second_index - other_interval_seconds
+            ) // other_interval_seconds
+            kind = ("threshold", "stuck", "oor")[cycle % 3]
+            events.append(PeriodicAlertEvent(kind=kind, plan=schedule[kind]))
+
+    if "offline" in schedule and second_index >= offline_interval_seconds:
+        offset = (
+            second_index - offline_interval_seconds
+        ) % offline_interval_seconds
+        if offset < offline_duration_seconds:
+            events.append(
+                PeriodicAlertEvent(
+                    kind="offline",
+                    plan=schedule["offline"],
+                )
+            )
+    return events
+
+
+def load_channel_plans(
+    station_name: str | None = None,
+    *,
+    assign_scenarios: bool = True,
+    max_sample_rate: float | None = None,
+) -> list[ChannelPlan]:
+    """加载指定站点的阈值和传感器元数据，并生成模拟计划。"""
+    station_name = (station_name or DEFAULT_STATION_NAME).strip()
     query = """
         SELECT t.sensor_no, COALESCE(t.channel, '') AS channel,
                t.level1_lower, t.level1_upper, t.range_min, t.range_max,
                s.frequency, s.instrument_id
         FROM public.t_alert_threshold t
-        LEFT JOIN public.t_sensor s
+        JOIN public.t_sensor s
           ON LOWER(s.sensor_no) = LOWER(t.sensor_no)
+        JOIN public.t_collect_instrument ci
+          ON ci.id = s.instrument_id
+        JOIN public.t_collect_box cb
+          ON cb.id = ci.box_id
+        JOIN public.t_station st
+          ON st.number = cb.station
+        WHERE LOWER(BTRIM(st.name)) = LOWER(BTRIM(%s))
+           OR UPPER(BTRIM(st.number)) = UPPER(BTRIM(%s))
         ORDER BY t.sensor_no, t.channel
     """
     with psycopg2.connect(DSN) as conn:
         with conn.cursor() as cur:
-            cur.execute(query)
+            cur.execute(query, (station_name, station_name))
             rows = cur.fetchall()
 
     # 将数据库元数据转换为波形参数和预警场景配置。
@@ -283,7 +417,10 @@ def load_channel_plans() -> list[ChannelPlan]:
     ) in rows:
         sensor_key = str(sensor_no).strip().lower()
         channel_key = str(channel or "").strip()
-        sample_rate = parse_frequency_hz(frequency)
+        native_sample_rate = parse_frequency_hz(frequency)
+        sample_rate = native_sample_rate
+        if max_sample_rate is not None and max_sample_rate > 0:
+            sample_rate = min(sample_rate, max_sample_rate)
 
         lower = float(level1_lower) if level1_lower is not None else None
         upper = float(level1_upper) if level1_upper is not None else None
@@ -308,6 +445,7 @@ def load_channel_plans() -> list[ChannelPlan]:
                 channel=channel_key,
                 instrument_id=str(instrument_id or "").strip(),
                 sample_rate=sample_rate,
+                native_sample_rate=native_sample_rate,
                 scenario="normal",
                 base_value=base_value,
                 amplitude=amplitude,
@@ -318,7 +456,7 @@ def load_channel_plans() -> list[ChannelPlan]:
                 range_max=float(range_max) if range_max is not None else None,
             )
         )
-    return assign_alert_scenarios(plans)
+    return assign_alert_scenarios(plans) if assign_scenarios else plans
 
 
 def should_skip(plan: ChannelPlan) -> bool:
@@ -339,22 +477,62 @@ def channel_value(plan: ChannelPlan, elapsed_seconds: float) -> float:
     return plan.base_value + plan.amplitude * wave
 
 
-def insert_rows(rows: list[tuple[str, str, float, datetime]]) -> None:
-    """将生成的样本批量写入 t_monitor。"""
+def connect_database() -> Any:
+    """建立模拟器复用的数据库长连接，短暂失败时自动重试。"""
+    last_error: Exception | None = None
+    for attempt in range(3):
+        try:
+            return psycopg2.connect(DSN)
+        except psycopg2.OperationalError as exc:
+            last_error = exc
+            if attempt < 2:
+                print(
+                    f"[simulator] database connect failed, retry={attempt + 1}",
+                    flush=True,
+                )
+                time.sleep(1.0)
+    raise last_error or RuntimeError("database connection failed")
+
+
+def insert_rows(
+    conn: Any,
+    rows: list[tuple[str, str, float, datetime]],
+) -> None:
+    """使用复用连接将生成的样本批量写入 t_monitor。"""
     if not rows:
         return
-    with psycopg2.connect(DSN) as conn:
-        with conn.cursor() as cur:
-            # 模拟数据：仅写入 t_monitor；预警记录和统计记录由后端独立检测生成。
-            execute_values(
-                cur,
-                """
-                INSERT INTO public.t_monitor (sensor_no, channel, value, time)
-                VALUES %s
-                """,
-                rows,
-                page_size=5000,
-            )
+    with conn.cursor() as cur:
+        # 模拟数据：仅写入 t_monitor；预警记录和统计记录由后端独立检测生成。
+        execute_values(
+            cur,
+            """
+            INSERT INTO public.t_monitor (sensor_no, channel, value, time)
+            VALUES %s
+            """,
+            rows,
+            page_size=5000,
+        )
+    conn.commit()
+
+
+def insert_rows_with_reconnect(
+    conn: Any,
+    rows: list[tuple[str, str, float, datetime]],
+) -> Any:
+    """写入失败时重建连接并重试当前批次。"""
+    try:
+        insert_rows(conn, rows)
+        return conn
+    except (psycopg2.OperationalError, psycopg2.InterfaceError) as exc:
+        print(f"[simulator] database connection lost, reconnecting: {exc}", flush=True)
+        try:
+            conn.close()
+        except Exception:
+            pass
+        time.sleep(1.0)
+        connection = connect_database()
+        insert_rows(connection, rows)
+        return connection
 
 
 def database_now() -> datetime:
@@ -368,6 +546,46 @@ def database_now() -> datetime:
 def parse_args() -> argparse.Namespace:
     """解析模拟器运行参数。"""
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--station",
+        default=DEFAULT_STATION_NAME,
+        help="仅模拟该站点（名称或编码）的真实传感器，默认读取 STATION_NAME",
+    )
+    parser.add_argument(
+        "--periodic-alerts",
+        action="store_true",
+        help="按固定周期制造真实通道异常，配合后端检测线程验证预警逻辑",
+    )
+    parser.add_argument(
+        "--max-sample-rate",
+        type=float,
+        default=0.0,
+        help="所有通道的采样率上限，默认 0 表示不限制；受控验证可使用 1",
+    )
+    parser.add_argument(
+        "--other-alert-interval-seconds",
+        type=int,
+        default=60,
+        help="阈值超限、死值和超量程场景的触发周期，默认 60 秒",
+    )
+    parser.add_argument(
+        "--offline-alert-interval-seconds",
+        type=int,
+        default=600,
+        help="传感器离线场景的触发周期，默认 600 秒",
+    )
+    parser.add_argument(
+        "--alert-duration-seconds",
+        type=int,
+        default=8,
+        help="阈值超限、死值和超量程场景的持续时间，默认 8 秒",
+    )
+    parser.add_argument(
+        "--offline-duration-seconds",
+        type=int,
+        default=12,
+        help="传感器离线场景的停写持续时间，默认 12 秒",
+    )
     parser.add_argument("--max-seconds", type=int, default=0, help="0 means run forever")
     parser.add_argument(
         "--timestamp-lead-seconds",
@@ -381,17 +599,47 @@ def parse_args() -> argparse.Namespace:
     args = parser.parse_args()
     if args.timestamp_lead_seconds < 0:
         parser.error("--timestamp-lead-seconds must be zero or greater")
+    if args.max_sample_rate < 0:
+        parser.error("--max-sample-rate must be zero or greater")
+    if args.periodic_alerts:
+        if args.other_alert_interval_seconds <= 0:
+            parser.error("--other-alert-interval-seconds must be greater than zero")
+        if args.offline_alert_interval_seconds <= 0:
+            parser.error("--offline-alert-interval-seconds must be greater than zero")
+        if args.alert_duration_seconds <= 0:
+            parser.error("--alert-duration-seconds must be greater than zero")
+        if args.offline_duration_seconds <= 0:
+            parser.error("--offline-duration-seconds must be greater than zero")
+        if args.alert_duration_seconds > args.other_alert_interval_seconds:
+            parser.error("alert duration must not exceed other alert interval")
+        if args.offline_duration_seconds > args.offline_alert_interval_seconds:
+            parser.error("offline duration must not exceed offline alert interval")
     return args
 
 
 def main() -> int:
     """持续生成按秒分批的监测样本。"""
     args = parse_args()
+    target_station = args.station.strip()
 
     # 生成正常写入和有意跳过的通道集合。
-    plans = load_channel_plans()
+    plans = load_channel_plans(
+        target_station,
+        assign_scenarios=not args.periodic_alerts,
+        max_sample_rate=args.max_sample_rate or None,
+    )
     if not plans:
-        raise SystemExit("No threshold channels found")
+        raise SystemExit(f"No threshold channels found for station {target_station}")
+
+    periodic_schedule: dict[str, ChannelPlan] = {}
+    if args.periodic_alerts:
+        try:
+            periodic_schedule = select_periodic_alert_schedule(
+                plans,
+                include_offline=ENABLE_SENSOR_OFFLINE_ALERT,
+            )
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
 
     # 离线场景不写入采样点，由后端根据 t_monitor 缺少新数据来判定离线。
     active_plans = [plan for plan in plans if not should_skip(plan)]
@@ -399,7 +647,8 @@ def main() -> int:
     rows_per_second = sum(plan.sample_rate for plan in active_plans)
 
     print(
-        f"[simulator] channels={len(plans)} skipped={len(skipped_plans)} "
+        f"[simulator] station={target_station} channels={len(plans)} "
+        f"skipped={len(skipped_plans)} "
         f"rows_per_second={rows_per_second:.3f}",
         flush=True,
     )
@@ -431,6 +680,23 @@ def main() -> int:
             + ", ".join(f"{p.sensor_no}/{p.channel or '(default)'}" for p in skipped_plans),
             flush=True,
         )
+    if periodic_schedule:
+        print(
+            "[simulator] periodic alerts: "
+            f"other_interval={args.other_alert_interval_seconds}s, "
+            f"offline_interval={args.offline_alert_interval_seconds}s, "
+            f"alert_duration={args.alert_duration_seconds}s, "
+            f"offline_duration={args.offline_duration_seconds}s",
+            flush=True,
+        )
+        print(
+            "[simulator] periodic channels: "
+            + ", ".join(
+                f"{kind}={plan.sensor_no}/{plan.channel or '(default)'}"
+                for kind, plan in periodic_schedule.items()
+            ),
+            flush=True,
+        )
 
     stop_requested = [False]
 
@@ -454,6 +720,7 @@ def main() -> int:
     total_rows = 0
     # 上次输出进度日志的单调时间，用于把日志频率限制为约每 10 秒一次。
     last_report = time.monotonic()
+    connection = connect_database()
 
     print(f"[simulator] started at {simulation_start:%Y-%m-%d %H:%M:%S}", flush=True)
     try:
@@ -465,29 +732,87 @@ def main() -> int:
             tick_start = time.monotonic()
             # 本批对应的逻辑秒起点，也是进度日志中显示的数据时间。
             second_start = simulation_start + timedelta(seconds=second_index)
+            periodic_events = (
+                periodic_alert_events(
+                    periodic_schedule,
+                    second_index,
+                    other_interval_seconds=args.other_alert_interval_seconds,
+                    offline_interval_seconds=args.offline_alert_interval_seconds,
+                    alert_duration_seconds=args.alert_duration_seconds,
+                    offline_duration_seconds=args.offline_duration_seconds,
+                )
+                if periodic_schedule
+                else []
+            )
+            event_overrides: dict[tuple[str, str], ChannelPlan] = {}
+            event_skips: set[tuple[str, str]] = set()
+            for event in periodic_events:
+                key = plan_key(event.plan)
+                if event.kind == "offline":
+                    event_skips.add(key)
+                else:
+                    event_overrides[key] = event.plan
+
+            if periodic_events:
+                other_offset = (
+                    second_index - args.other_alert_interval_seconds
+                ) % args.other_alert_interval_seconds
+                offline_offset = (
+                    second_index - args.offline_alert_interval_seconds
+                ) % args.offline_alert_interval_seconds
+                started_kinds = []
+                if (
+                    second_index >= args.other_alert_interval_seconds
+                    and other_offset == 0
+                ):
+                    started_kinds.extend(
+                        event.kind
+                        for event in periodic_events
+                        if event.kind != "offline"
+                    )
+                if (
+                    second_index >= args.offline_alert_interval_seconds
+                    and offline_offset == 0
+                ):
+                    started_kinds.extend(
+                        event.kind
+                        for event in periodic_events
+                        if event.kind == "offline"
+                    )
+                if started_kinds:
+                    print(
+                        f"[simulator] periodic event time={second_start:%Y-%m-%d %H:%M:%S} "
+                        f"kinds={','.join(started_kinds)}",
+                        flush=True,
+                    )
+
             # 本批待写入的数据，元组依次为传感器编号、通道、值和时间戳。
             rows: list[tuple[str, str, float, datetime]] = []
             # 模拟数据：按 t_sensor.frequency 生成当前一秒内的全部采样点。
             for plan in active_plans:
+                key = plan_key(plan)
+                if key in event_skips:
+                    continue
+                sample_plan = event_overrides.get(key, plan)
                 # 把全局采样序号切分到 [second_index, second_index + 1) 秒；
                 # 使用 ceil 可兼容小数采样率，并避免不同批次重复或遗漏样本。
-                first_index = math.ceil(second_index * plan.sample_rate)
-                last_index = math.ceil((second_index + 1) * plan.sample_rate)
+                first_index = math.ceil(second_index * sample_plan.sample_rate)
+                last_index = math.ceil((second_index + 1) * sample_plan.sample_rate)
                 for sample_index in range(first_index, last_index):
                     # 全局采样序号换算为相对 simulation_start 的精确秒偏移。
-                    elapsed_seconds = sample_index / plan.sample_rate
+                    elapsed_seconds = sample_index / sample_plan.sample_rate
                     # 模拟数据：当前场景决定样本值，时间戳按采样序号精确推进。
                     rows.append(
                         (
-                            plan.sensor_no,
-                            plan.channel,
-                            channel_value(plan, elapsed_seconds),
+                            sample_plan.sensor_no,
+                            sample_plan.channel,
+                            channel_value(sample_plan, elapsed_seconds),
                             simulation_start + timedelta(seconds=elapsed_seconds),
                         )
                     )
 
             # 模拟器只写数据库，检测由后端读取 t_monitor 独立完成。
-            insert_rows(rows)
+            connection = insert_rows_with_reconnect(connection, rows)
             # 仅在整批写入成功后累计，保证该值表示已落库的样本数。
             total_rows += len(rows)
             # 推进逻辑秒；下一批将生成紧随其后的时间窗口。
@@ -515,6 +840,10 @@ def main() -> int:
     except KeyboardInterrupt:
         stop_requested[0] = True
     finally:
+        try:
+            connection.close()
+        except Exception:
+            pass
         print(f"[simulator] stopped total_rows={total_rows}", flush=True)
 
     return 0

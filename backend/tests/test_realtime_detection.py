@@ -227,6 +227,7 @@ def test_realtime_threshold_streak_continues_across_one_second_scans(
     engine.channel_states[key] = {
         "id": "threshold-1",
         "key": key,
+        "sensor_no": "SENSOR-1",
         "sensor_no_lower": "sensor-1",
         "channel": "x",
         "instrument_id": None,
@@ -280,6 +281,7 @@ def test_realtime_threshold_streak_continues_across_one_second_scans(
 
     assert [item["alert_level"] for item in applied] == [2, 3]
     assert all(item["alert_type"] == ALERT_TYPE_THRESHOLD for item in applied)
+    assert all(item["sensor_no"] == "SENSOR-1" for item in applied)
     assert sum("value IS NOT NULL" in sql for sql in cursor.sql_calls) == 4
     assert not any("LOWER(sensor_no) = %s" in sql for sql in cursor.sql_calls)
 
