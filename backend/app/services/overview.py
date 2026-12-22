@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
+from app.domain.alert_levels import alert_level_info
 from app.domain.alert_types import (
     ALERT_TYPE_DAQ_OFFLINE,
     ALERT_TYPE_OFFLINE,
@@ -99,25 +100,25 @@ class OverviewService:
             "alertsByTypeMap": alerts_by_type_map,
             "alertsByLevel": [
                 {
-                    "level": 1,
-                    "label": "一级红色报警",
-                    "activeCount": int(kpi["active_l1"] or 0),
-                    "totalCount": int(kpi["total_l1"] or 0),
-                    "color": "#ef4444",
+                    "level": 3,
+                    "label": alert_level_info(3)["label"],
+                    "activeCount": int(kpi["active_l3"] or 0),
+                    "totalCount": int(kpi["total_l3"] or 0),
+                    "color": alert_level_info(3)["color"],
                 },
                 {
                     "level": 2,
-                    "label": "二级橙色报警",
+                    "label": alert_level_info(2)["label"],
                     "activeCount": int(kpi["active_l2"] or 0),
                     "totalCount": int(kpi["total_l2"] or 0),
-                    "color": "#f97316",
+                    "color": alert_level_info(2)["color"],
                 },
                 {
-                    "level": 3,
-                    "label": "三级黄色预警",
-                    "activeCount": int(kpi["active_l3"] or 0),
-                    "totalCount": int(kpi["total_l3"] or 0),
-                    "color": "#eab308",
+                    "level": 1,
+                    "label": alert_level_info(1)["label"],
+                    "activeCount": int(kpi["active_l1"] or 0),
+                    "totalCount": int(kpi["total_l1"] or 0),
+                    "color": alert_level_info(1)["color"],
                 },
             ],
             "recentAlerts": recent_rows,

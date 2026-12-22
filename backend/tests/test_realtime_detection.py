@@ -231,9 +231,9 @@ def test_realtime_threshold_streak_continues_across_one_second_scans(
         "channel": "x",
         "instrument_id": None,
         "offline_timeout_ms": 5_000.0,
-        "level1_upper": 30.0,
-        "level2_upper": 20.0,
-        "level3_upper": 10.0,
+        "level1_upper": 10.0,
+        "level2_upper": 12.0,
+        "level3_upper": 13.5,
         "level1_lower": None,
         "level2_lower": None,
         "level3_lower": None,
@@ -278,9 +278,8 @@ def test_realtime_threshold_streak_continues_across_one_second_scans(
             base.replace(second=offset + 1),
         )
 
-    assert len(applied) == 1
-    assert applied[0]["alert_type"] == ALERT_TYPE_THRESHOLD
-    assert applied[0]["alert_level"] == 3
+    assert [item["alert_level"] for item in applied] == [2, 3]
+    assert all(item["alert_type"] == ALERT_TYPE_THRESHOLD for item in applied)
     assert sum("value IS NOT NULL" in sql for sql in cursor.sql_calls) == 4
     assert not any("LOWER(sensor_no) = %s" in sql for sql in cursor.sql_calls)
 
@@ -310,9 +309,9 @@ def test_normal_sample_after_threshold_trigger_closes_open_incident(
         "instrument_id": None,
         "offline_timeout_ms": 5_000.0,
         "last_ts": "2026-10-20 11:59:59",
-        "level1_upper": 30.0,
-        "level2_upper": 20.0,
-        "level3_upper": 10.0,
+        "level1_upper": 10.0,
+        "level2_upper": 12.0,
+        "level3_upper": 13.5,
         "level1_lower": None,
         "level2_lower": None,
         "level3_lower": None,
@@ -438,9 +437,9 @@ def test_any_sample_in_current_scan_keeps_channel_online(monkeypatch) -> None:
         "instrument_id": None,
         "offline_timeout_ms": 1000.0,
         "last_ts": "2026-10-20 11:59:00",
-        "level1_upper": 30.0,
-        "level2_upper": 20.0,
-        "level3_upper": 10.0,
+        "level1_upper": 10.0,
+        "level2_upper": 12.0,
+        "level3_upper": 13.5,
         "level1_lower": None,
         "level2_lower": None,
         "level3_lower": None,
@@ -519,9 +518,9 @@ def test_scan_does_not_advance_channel_state_when_commit_fails(
         "channel": "x",
         "instrument_id": None,
         "offline_timeout_ms": 5_000.0,
-        "level1_upper": 30.0,
-        "level2_upper": 20.0,
-        "level3_upper": 10.0,
+        "level1_upper": 10.0,
+        "level2_upper": 12.0,
+        "level3_upper": 13.5,
         "level1_lower": None,
         "level2_lower": None,
         "level3_lower": None,

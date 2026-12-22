@@ -34,6 +34,7 @@ from app.domain.alert_types import (
     ALERT_TYPE_OOR,
     ALERT_TYPE_STUCK,
     ALERT_TYPE_THRESHOLD,
+    NON_THRESHOLD_ALERT_LEVEL,
 )
 from app.domain.engine import AlertAnalyticsEngine
 
@@ -287,14 +288,14 @@ def threshold_value(
     physical_min: float,
     physical_max: float,
 ) -> tuple[int, float]:
-    for level in (1, 2, 3):
+    for level in (3, 2, 1):
         upper = float_or_none(rule.get(f"level{level}_upper"))
         if upper is not None:
             margin = max(abs(upper) * 1e-5, 1e-5)
             candidate = upper + margin
             if candidate < physical_max:
                 return level, candidate
-    for level in (1, 2, 3):
+    for level in (3, 2, 1):
         lower = float_or_none(rule.get(f"level{level}_lower"))
         if lower is not None:
             margin = max(abs(lower) * 1e-5, 1e-5)
@@ -303,11 +304,11 @@ def threshold_value(
                 return level, candidate
     # A few real rules place the threshold on the physical range boundary.
     # Such channels still produce both threshold and out-of-range alerts.
-    for level in (1, 2, 3):
+    for level in (3, 2, 1):
         upper = float_or_none(rule.get(f"level{level}_upper"))
         if upper is not None:
             return level, upper + max(abs(upper) * 1e-5, 1e-5)
-    for level in (1, 2, 3):
+    for level in (3, 2, 1):
         lower = float_or_none(rule.get(f"level{level}_lower"))
         if lower is not None:
             return level, lower - max(abs(lower) * 1e-5, 1e-5)
@@ -390,25 +391,30 @@ def expected_alerts(channels: Iterable[RealChannel]) -> list[ExpectedAlert]:
                     channel.sensor_no,
                     channel.channel,
                     ALERT_TYPE_OOR,
-                    1,
+                    NON_THRESHOLD_ALERT_LEVEL,
                 ),
                 ExpectedAlert(
                     channel.sensor_no,
                     channel.channel,
                     ALERT_TYPE_STUCK,
-                    1,
+                    NON_THRESHOLD_ALERT_LEVEL,
                 ),
                 ExpectedAlert(
                     channel.sensor_no,
                     channel.channel,
                     ALERT_TYPE_OFFLINE,
-                    1,
+                    NON_THRESHOLD_ALERT_LEVEL,
                 ),
             ]
         )
         instruments.add(channel.instrument_id)
     items.extend(
-        ExpectedAlert(instrument_id, "__DAQ__", ALERT_TYPE_DAQ_OFFLINE, 1)
+        ExpectedAlert(
+            instrument_id,
+            "__DAQ__",
+            ALERT_TYPE_DAQ_OFFLINE,
+            NON_THRESHOLD_ALERT_LEVEL,
+        )
         for instrument_id in sorted(instruments)
     )
     return items
@@ -704,6 +710,9 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             },
             "maxOfflineTimeoutSeconds": max_offline_seconds,
             "channels": [f"{channel.sensor_no}:{channel.channel}" for channel in channels],
+            "instruments": sorted(
+                {channel.instrument_id for channel in channels}
+            ),
         }
         if args.mode == "preflight":
             summary["passed"] = True

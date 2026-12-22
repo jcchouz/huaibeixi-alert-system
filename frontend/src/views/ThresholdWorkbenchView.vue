@@ -127,10 +127,10 @@
           </template>
         </el-table-column>
 
-        <el-table-column label="🔴 一级阈值 (红色紧急 L1)" width="170" align="center">
+        <el-table-column label="🔴 三级阈值 (红色最严重 L3)" width="170" align="center">
           <template #default="{ row }">
-            <div class="mono-num limit-box l1-box">
-              [{{ formatLim(row.level1_lower) }}, {{ formatLim(row.level1_upper) }}]
+            <div class="mono-num limit-box l3-box">
+              [{{ formatLim(row.level3_lower) }}, {{ formatLim(row.level3_upper) }}]
             </div>
           </template>
         </el-table-column>
@@ -143,10 +143,10 @@
           </template>
         </el-table-column>
 
-        <el-table-column label="🟡 三级阈值 (黄色一般 L3)" width="170" align="center">
+        <el-table-column label="🟡 一级阈值 (黄色一般 L1)" width="170" align="center">
           <template #default="{ row }">
-            <div class="mono-num limit-box l3-box">
-              [{{ formatLim(row.level3_lower) }}, {{ formatLim(row.level3_upper) }}]
+            <div class="mono-num limit-box l1-box">
+              [{{ formatLim(row.level1_lower) }}, {{ formatLim(row.level1_upper) }}]
             </div>
           </template>
         </el-table-column>
@@ -187,7 +187,7 @@
 
       <div class="table-footer">
         <span class="mono-num muted-sub">
-          严格遵循层级约束：一级上限(红) ≥ 二级上限(橙) ≥ 三级上限(黄)，一级下限(红) ≤ 二级下限(橙) ≤ 三级下限(黄)
+          严格遵循层级约束：三级上限(红) ≥ 二级上限(橙) ≥ 一级上限(黄)，三级下限(红) ≤ 二级下限(橙) ≤ 一级下限(黄)
         </span>
         <el-pagination
           v-model:current-page="page"
@@ -211,13 +211,13 @@
       <el-form :model="editForm" label-width="145px" size="small">
         <el-row :gutter="14">
           <el-col :span="12">
-            <el-form-item label="🔴 一级上限 (红 L1)">
-              <el-input-number v-model="editForm.level1_upper" :step="0.5" :precision="4" style="width: 100%" />
+            <el-form-item label="🔴 三级上限 (红 L3)">
+              <el-input-number v-model="editForm.level3_upper" :step="0.5" :precision="4" style="width: 100%" />
             </el-form-item>
           </el-col>
           <el-col :span="12">
-            <el-form-item label="🔴 一级下限 (红 L1)">
-              <el-input-number v-model="editForm.level1_lower" :step="0.5" :precision="4" style="width: 100%" />
+            <el-form-item label="🔴 三级下限 (红 L3)">
+              <el-input-number v-model="editForm.level3_lower" :step="0.5" :precision="4" style="width: 100%" />
             </el-form-item>
           </el-col>
 
@@ -233,13 +233,13 @@
           </el-col>
 
           <el-col :span="12">
-            <el-form-item label="🟡 三级上限 (黄 L3)">
-              <el-input-number v-model="editForm.level3_upper" :step="0.5" :precision="4" style="width: 100%" />
+            <el-form-item label="🟡 一级上限 (黄 L1)">
+              <el-input-number v-model="editForm.level1_upper" :step="0.5" :precision="4" style="width: 100%" />
             </el-form-item>
           </el-col>
           <el-col :span="12">
-            <el-form-item label="🟡 三级下限 (黄 L3)">
-              <el-input-number v-model="editForm.level3_lower" :step="0.5" :precision="4" style="width: 100%" />
+            <el-form-item label="🟡 一级下限 (黄 L1)">
+              <el-input-number v-model="editForm.level1_lower" :step="0.5" :precision="4" style="width: 100%" />
             </el-form-item>
           </el-col>
 
@@ -316,13 +316,13 @@
 
         <el-row :gutter="14">
           <el-col :span="12">
-            <el-form-item label="🔴 一级上限 (L1)">
-              <el-input-number v-model="batchForm.level1_upper" :step="1" :precision="4" style="width: 100%" />
+            <el-form-item label="🔴 三级上限 (L3)">
+              <el-input-number v-model="batchForm.level3_upper" :step="1" :precision="4" style="width: 100%" />
             </el-form-item>
           </el-col>
           <el-col :span="12">
-            <el-form-item label="🔴 一级下限 (L1)">
-              <el-input-number v-model="batchForm.level1_lower" :step="1" :precision="4" style="width: 100%" />
+            <el-form-item label="🔴 三级下限 (L3)">
+              <el-input-number v-model="batchForm.level3_lower" :step="1" :precision="4" style="width: 100%" />
             </el-form-item>
           </el-col>
 
@@ -338,13 +338,13 @@
           </el-col>
 
           <el-col :span="12">
-            <el-form-item label="🟡 三级上限 (L3)">
-              <el-input-number v-model="batchForm.level3_upper" :step="1" :precision="4" style="width: 100%" />
+            <el-form-item label="🟡 一级上限 (L1)">
+              <el-input-number v-model="batchForm.level1_upper" :step="1" :precision="4" style="width: 100%" />
             </el-form-item>
           </el-col>
           <el-col :span="12">
-            <el-form-item label="🟡 三级下限 (L3)">
-              <el-input-number v-model="batchForm.level3_lower" :step="1" :precision="4" style="width: 100%" />
+            <el-form-item label="🟡 一级下限 (L1)">
+              <el-input-number v-model="batchForm.level1_lower" :step="1" :precision="4" style="width: 100%" />
             </el-form-item>
           </el-col>
 
@@ -398,11 +398,11 @@
 
         <!-- Proposed 3-Level Threshold Inputs -->
         <div class="sim-threshold-inputs">
-          <div class="sim-lvl-group l1">
-            <span class="lvl-tag">🔴 拟设一级阈值(L1)</span>
-            <el-input-number v-model="simForm.level1_lower" size="small" :step="0.5" placeholder="L1下限" />
+          <div class="sim-lvl-group l3">
+            <span class="lvl-tag">🔴 拟设三级阈值(L3)</span>
+            <el-input-number v-model="simForm.level3_lower" size="small" :step="0.5" placeholder="L3下限" />
             <span>~</span>
-            <el-input-number v-model="simForm.level1_upper" size="small" :step="0.5" placeholder="L1上限" />
+            <el-input-number v-model="simForm.level3_upper" size="small" :step="0.5" placeholder="L3上限" />
           </div>
           <div class="sim-lvl-group l2">
             <span class="lvl-tag">🟠 拟设二级阈值(L2)</span>
@@ -410,11 +410,11 @@
             <span>~</span>
             <el-input-number v-model="simForm.level2_upper" size="small" :step="0.5" placeholder="L2上限" />
           </div>
-          <div class="sim-lvl-group l3">
-            <span class="lvl-tag">🟡 拟设三级阈值(L3)</span>
-            <el-input-number v-model="simForm.level3_lower" size="small" :step="0.5" placeholder="L3下限" />
+          <div class="sim-lvl-group l1">
+            <span class="lvl-tag">🟡 拟设一级阈值(L1)</span>
+            <el-input-number v-model="simForm.level1_lower" size="small" :step="0.5" placeholder="L1下限" />
             <span>~</span>
-            <el-input-number v-model="simForm.level3_upper" size="small" :step="0.5" placeholder="L3上限" />
+            <el-input-number v-model="simForm.level1_upper" size="small" :step="0.5" placeholder="L1上限" />
           </div>
           <el-button type="primary" size="small" :loading="simLoading" @click="runDryRunSimulation">
             ⚡ 立即执行历史试算
@@ -426,9 +426,9 @@
           <div class="sim-cmp-card current">
             <div class="cmp-title">当前生效规则触发统计 (共 {{ simResult.totalPoints }} 个历史分钟桶)</div>
             <div class="cmp-badges mono-num">
-              <span class="c-pill red">L1红: {{ simResult.currentHits?.level1 ?? 0 }}</span>
+              <span class="c-pill red">L3红: {{ simResult.currentHits?.level3 ?? 0 }}</span>
               <span class="c-pill orange">L2橙: {{ simResult.currentHits?.level2 ?? 0 }}</span>
-              <span class="c-pill yellow">L3黄: {{ simResult.currentHits?.level3 ?? 0 }}</span>
+              <span class="c-pill yellow">L1黄: {{ simResult.currentHits?.level1 ?? 0 }}</span>
               <span class="c-pill total">总告警率: {{ simResult.currentHits?.alertRatePct ?? 0 }}%</span>
             </div>
           </div>
@@ -438,9 +438,9 @@
               ✨ 拟调整新阈值试算结果 (耗时 {{ simResult.elapsedMs }}ms · 极值范围 [{{ simResult.observedExtremes?.minVal }}, {{ simResult.observedExtremes?.maxVal }}])
             </div>
             <div class="cmp-badges mono-num">
-              <span class="c-pill red">L1红: {{ simResult.proposedHits?.level1 ?? 0 }}</span>
+              <span class="c-pill red">L3红: {{ simResult.proposedHits?.level3 ?? 0 }}</span>
               <span class="c-pill orange">L2橙: {{ simResult.proposedHits?.level2 ?? 0 }}</span>
-              <span class="c-pill yellow">L3黄: {{ simResult.proposedHits?.level3 ?? 0 }}</span>
+              <span class="c-pill yellow">L1黄: {{ simResult.proposedHits?.level1 ?? 0 }}</span>
               <span class="c-pill total">新告警率: {{ simResult.proposedHits?.alertRatePct ?? 0 }}%</span>
             </div>
           </div>
@@ -571,12 +571,12 @@ function openEditModal(row) {
     sensor_no: row.sensor_no,
     sensor_name: row.sensor_name,
     channel: row.channel || '',
-    level1_upper: Number(row.level1_upper ?? 10),
-    level1_lower: Number(row.level1_lower ?? -10),
+    level1_upper: Number(row.level1_upper ?? 6),
+    level1_lower: Number(row.level1_lower ?? -6),
     level2_upper: Number(row.level2_upper ?? 8),
     level2_lower: Number(row.level2_lower ?? -8),
-    level3_upper: Number(row.level3_upper ?? 6),
-    level3_lower: Number(row.level3_lower ?? -6),
+    level3_upper: Number(row.level3_upper ?? 10),
+    level3_lower: Number(row.level3_lower ?? -10),
     frequency: String(row.frequency ?? ''),
     range_min: row.range_min === null || row.range_min === undefined ? null : Number(row.range_min),
     range_max: row.range_max === null || row.range_max === undefined ? null : Number(row.range_max),
@@ -586,12 +586,12 @@ function openEditModal(row) {
 }
 
 async function submitSingleEdit() {
-  if (!(editForm.level1_upper >= editForm.level2_upper && editForm.level2_upper >= editForm.level3_upper)) {
-    ElMessage.warning('上限必须满足：一级上限(红) ≥ 二级上限(橙) ≥ 三级上限(黄)')
+  if (!(editForm.level3_upper >= editForm.level2_upper && editForm.level2_upper >= editForm.level1_upper)) {
+    ElMessage.warning('上限必须满足：三级上限(红) ≥ 二级上限(橙) ≥ 一级上限(黄)')
     return
   }
-  if (!(editForm.level1_lower <= editForm.level2_lower && editForm.level2_lower <= editForm.level3_lower)) {
-    ElMessage.warning('下限必须满足：一级下限(红) ≤ 二级下限(橙) ≤ 三级下限(黄)')
+  if (!(editForm.level3_lower <= editForm.level2_lower && editForm.level2_lower <= editForm.level1_lower)) {
+    ElMessage.warning('下限必须满足：三级下限(红) ≤ 二级下限(橙) ≤ 一级下限(黄)')
     return
   }
 
@@ -624,12 +624,12 @@ const batchDialogVisible = ref(false)
 const savingBatch = ref(false)
 const batchForm = reactive({
   physical_quantity: '应力',
-  level1_upper: 12.0,
-  level1_lower: -11.2,
+  level1_upper: 7.5,
+  level1_lower: -7.0,
   level2_upper: 9.5,
   level2_lower: -9.0,
-  level3_upper: 7.5,
-  level3_lower: -7.0
+  level3_upper: 12.0,
+  level3_lower: -11.2
 })
 
 function openBatchDialog() {
@@ -643,12 +643,12 @@ function openBatchDialog() {
 function onBatchPqChange(pq) {
   const sample = rules.value.find((r) => r.physical_quantity === pq)
   if (sample) {
-    batchForm.level1_upper = Number(sample.level1_upper ?? 12)
-    batchForm.level1_lower = Number(sample.level1_lower ?? -12)
+    batchForm.level1_upper = Number(sample.level1_upper ?? 7)
+    batchForm.level1_lower = Number(sample.level1_lower ?? -7)
     batchForm.level2_upper = Number(sample.level2_upper ?? 9)
     batchForm.level2_lower = Number(sample.level2_lower ?? -9)
-    batchForm.level3_upper = Number(sample.level3_upper ?? 7)
-    batchForm.level3_lower = Number(sample.level3_lower ?? -7)
+    batchForm.level3_upper = Number(sample.level3_upper ?? 12)
+    batchForm.level3_lower = Number(sample.level3_lower ?? -12)
   }
 }
 
@@ -681,12 +681,12 @@ const simForm = reactive({
   sensor_no: '',
   channel: '',
   timeWindow: 'LAST_24H',
-  level1_upper: 12.0,
-  level1_lower: -11.2,
+  level1_upper: 7.5,
+  level1_lower: -7.0,
   level2_upper: 9.5,
   level2_lower: -9.0,
-  level3_upper: 7.5,
-  level3_lower: -7.0
+  level3_upper: 12.0,
+  level3_lower: -11.2
 })
 
 function openSimulatorDialog(targetRow = null) {
@@ -696,12 +696,12 @@ function openSimulatorDialog(targetRow = null) {
     simForm.ruleKey = row.key
     simForm.sensor_no = row.sensor_no
     simForm.channel = row.channel || ''
-    simForm.level1_upper = Number(row.level1_upper ?? 12)
-    simForm.level1_lower = Number(row.level1_lower ?? -11.2)
+    simForm.level1_upper = Number(row.level1_upper ?? 7.5)
+    simForm.level1_lower = Number(row.level1_lower ?? -7.0)
     simForm.level2_upper = Number(row.level2_upper ?? 9.5)
     simForm.level2_lower = Number(row.level2_lower ?? -9.0)
-    simForm.level3_upper = Number(row.level3_upper ?? 7.5)
-    simForm.level3_lower = Number(row.level3_lower ?? -7.0)
+    simForm.level3_upper = Number(row.level3_upper ?? 12.0)
+    simForm.level3_lower = Number(row.level3_lower ?? -11.2)
   }
   simDialogVisible.value = true
   nextTick(() => {
@@ -733,12 +733,12 @@ function onSimRuleSelect(key) {
     simForm.ruleId = row.id
     simForm.sensor_no = row.sensor_no
     simForm.channel = row.channel || ''
-    simForm.level1_upper = Number(row.level1_upper ?? 12)
-    simForm.level1_lower = Number(row.level1_lower ?? -11.2)
+    simForm.level1_upper = Number(row.level1_upper ?? 7.5)
+    simForm.level1_lower = Number(row.level1_lower ?? -7.0)
     simForm.level2_upper = Number(row.level2_upper ?? 9.5)
     simForm.level2_lower = Number(row.level2_lower ?? -9.0)
-    simForm.level3_upper = Number(row.level3_upper ?? 7.5)
-    simForm.level3_lower = Number(row.level3_lower ?? -7.0)
+    simForm.level3_upper = Number(row.level3_upper ?? 12.0)
+    simForm.level3_lower = Number(row.level3_lower ?? -11.2)
     runDryRunSimulation()
   }
 }
@@ -830,12 +830,12 @@ function renderSimChart(res) {
           symbol: ['none', 'none'],
           silent: true,
           data: [
-            { yAxis: pt.level1Upper, lineStyle: { color: '#ff3b5c', width: 2 }, label: { formatter: '新L1上限: {c}', color: '#ff3b5c' } },
+            { yAxis: pt.level1Upper, lineStyle: { color: '#fadb14', width: 1.2, type: 'dotted' }, label: { formatter: '新L1上限: {c}', color: '#fadb14' } },
             { yAxis: pt.level2Upper, lineStyle: { color: '#ff8f1f', width: 1.5, type: 'dashed' }, label: { formatter: '新L2上限: {c}', color: '#ff8f1f' } },
-            { yAxis: pt.level3Upper, lineStyle: { color: '#fadb14', width: 1.2, type: 'dotted' }, label: { formatter: '新L3上限: {c}', color: '#fadb14' } },
-            { yAxis: pt.level3Lower, lineStyle: { color: '#fadb14', width: 1.2, type: 'dotted' }, label: { formatter: '新L3下限: {c}', color: '#fadb14' } },
+            { yAxis: pt.level3Upper, lineStyle: { color: '#ff3b5c', width: 2 }, label: { formatter: '新L3上限: {c}', color: '#ff3b5c' } },
+            { yAxis: pt.level3Lower, lineStyle: { color: '#ff3b5c', width: 2 }, label: { formatter: '新L3下限: {c}', color: '#ff3b5c' } },
             { yAxis: pt.level2Lower, lineStyle: { color: '#ff8f1f', width: 1.5, type: 'dashed' }, label: { formatter: '新L2下限: {c}', color: '#ff8f1f' } },
-            { yAxis: pt.level1Lower, lineStyle: { color: '#ff3b5c', width: 2 }, label: { formatter: '新L1下限: {c}', color: '#ff3b5c' } }
+            { yAxis: pt.level1Lower, lineStyle: { color: '#fadb14', width: 1.2, type: 'dotted' }, label: { formatter: '新L1下限: {c}', color: '#fadb14' } }
           ]
         }
       },
@@ -989,9 +989,9 @@ onBeforeUnmount(() => {
 }
 
 .l1-box {
-  background: rgba(255, 59, 92, 0.12);
-  color: #ff6b81;
-  border: 1px solid rgba(255, 59, 92, 0.3);
+  background: rgba(250, 219, 20, 0.12);
+  color: #facc15;
+  border: 1px solid rgba(250, 219, 20, 0.3);
 }
 
 .l2-box {
@@ -1001,9 +1001,9 @@ onBeforeUnmount(() => {
 }
 
 .l3-box {
-  background: rgba(250, 219, 20, 0.12);
-  color: #facc15;
-  border: 1px solid rgba(250, 219, 20, 0.3);
+  background: rgba(255, 59, 92, 0.12);
+  color: #ff6b81;
+  border: 1px solid rgba(255, 59, 92, 0.3);
 }
 
 .table-footer {

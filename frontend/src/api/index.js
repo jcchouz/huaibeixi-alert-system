@@ -53,7 +53,7 @@ export async function createAlertApi(payload = {}) {
     sensorNo: payload.sensor_no ?? payload.sensorNo,
     channel: payload.channel ?? '',
     alertType: payload.alert_type ?? payload.alertType ?? '阈值超限',
-    alertLevel: Number(payload.alert_level ?? payload.alertLevel ?? 1),
+    alertLevel: Number(payload.alert_level ?? payload.alertLevel ?? 3),
     triggerVal: Number(payload.trigger_val ?? payload.triggerVal ?? 0)
   })
   return res.alert || res

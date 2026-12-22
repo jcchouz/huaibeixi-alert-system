@@ -198,7 +198,7 @@ class AlertRepository:
                 WHERE {where_sql}
                 ORDER BY
                     (end_time IS NULL) DESC,
-                    alert_level ASC,
+                    alert_level DESC,
                     seq DESC
                 LIMIT %s OFFSET %s
                 """,

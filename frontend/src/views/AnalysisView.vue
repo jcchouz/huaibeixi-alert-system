@@ -222,12 +222,12 @@ function renderChart() {
   if (!chartRef.value) return
   if (!chart) chart = echarts.init(chartRef.value)
   const thresholdLines = [
-    ['一级上限', activeThresholds.level1Upper, '#ef4444'],
-    ['一级下限', activeThresholds.level1Lower, '#ef4444'],
+    ['一级上限', activeThresholds.level1Upper, '#eab308'],
+    ['一级下限', activeThresholds.level1Lower, '#eab308'],
     ['二级上限', activeThresholds.level2Upper, '#f97316'],
     ['二级下限', activeThresholds.level2Lower, '#f97316'],
-    ['三级上限', activeThresholds.level3Upper, '#eab308'],
-    ['三级下限', activeThresholds.level3Lower, '#eab308']
+    ['三级上限', activeThresholds.level3Upper, '#ef4444'],
+    ['三级下限', activeThresholds.level3Lower, '#ef4444']
   ]
     .filter(([, value]) => value !== null && value !== undefined)
     .map(([name, value, color]) => ({

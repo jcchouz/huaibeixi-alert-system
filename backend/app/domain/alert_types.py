@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Optional
 
+from app.domain.alert_levels import HIGHEST_ALERT_LEVEL
+
 # 数据库中存储的预警类型名称。
 ALERT_TYPE_THRESHOLD = "阈值超限"
 ALERT_TYPE_OFFLINE = "传感器离线"
@@ -12,7 +14,7 @@ ALERT_TYPE_STUCK = "传感器死值"
 ALERT_TYPE_OOR = "超物理量程"
 
 # 非阈值类预警统一使用最高严重级别。
-NON_THRESHOLD_ALERT_LEVEL = 1
+NON_THRESHOLD_ALERT_LEVEL = HIGHEST_ALERT_LEVEL
 
 # 预警过滤和展示使用的分类值。
 ALERT_CATEGORY_DATA = 0

@@ -13,21 +13,6 @@ def test_threshold_upper_hierarchy_is_validated() -> None:
     with pytest.raises(HTTPException) as error:
         ThresholdService._validate_thresholds(
             {
-                "level1_upper": 5.0,
-                "level2_upper": 8.0,
-                "level3_upper": 10.0,
-                "level1_lower": -10.0,
-                "level2_lower": -8.0,
-                "level3_lower": -5.0,
-            }
-        )
-    assert error.value.status_code == 400
-
-
-def test_threshold_lower_hierarchy_is_validated() -> None:
-    with pytest.raises(HTTPException) as error:
-        ThresholdService._validate_thresholds(
-            {
                 "level1_upper": 10.0,
                 "level2_upper": 8.0,
                 "level3_upper": 5.0,
@@ -39,15 +24,30 @@ def test_threshold_lower_hierarchy_is_validated() -> None:
     assert error.value.status_code == 400
 
 
+def test_threshold_lower_hierarchy_is_validated() -> None:
+    with pytest.raises(HTTPException) as error:
+        ThresholdService._validate_thresholds(
+            {
+                "level1_upper": 5.0,
+                "level2_upper": 8.0,
+                "level3_upper": 10.0,
+                "level1_lower": -10.0,
+                "level2_lower": -8.0,
+                "level3_lower": -5.0,
+            }
+        )
+    assert error.value.status_code == 400
+
+
 def test_valid_threshold_hierarchy_is_accepted() -> None:
     ThresholdService._validate_thresholds(
         {
-            "level1_upper": 10.0,
+            "level1_upper": 5.0,
             "level2_upper": 8.0,
-            "level3_upper": 5.0,
-            "level1_lower": -10.0,
+            "level3_upper": 10.0,
+            "level1_lower": -5.0,
             "level2_lower": -8.0,
-            "level3_lower": -5.0,
+            "level3_lower": -10.0,
         }
     )
 
@@ -110,12 +110,12 @@ def test_range_min_must_not_exceed_range_max() -> None:
 def test_threshold_basis_is_merged_and_preserved() -> None:
     service = ThresholdService(None, None, None)  # type: ignore[arg-type]
     row = {
-        "level1_upper": 10.0,
-        "level1_lower": -10.0,
+        "level1_upper": 5.0,
+        "level1_lower": -5.0,
         "level2_upper": 8.0,
         "level2_lower": -8.0,
-        "level3_upper": 5.0,
-        "level3_lower": -5.0,
+        "level3_upper": 10.0,
+        "level3_lower": -10.0,
         "range_min": -12.0,
         "range_max": 12.0,
         "threshold_basis": "历史统计",

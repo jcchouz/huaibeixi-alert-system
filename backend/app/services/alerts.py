@@ -9,6 +9,7 @@ from typing import Any, Dict, Optional
 
 from fastapi import HTTPException
 
+from app.domain.alert_levels import HIGHEST_ALERT_LEVEL
 from app.domain.alert_types import (
     ALERT_TYPE_THRESHOLD,
     NON_THRESHOLD_ALERT_LEVEL,
@@ -145,7 +146,13 @@ class AlertService:
         alert_type = normalize_alert_type(
             pick(body.alertType, body.alert_type, ALERT_TYPE_THRESHOLD)
         ) or ALERT_TYPE_THRESHOLD
-        alert_level = int(pick(body.alertLevel, body.alert_level, 1))
+        alert_level = int(
+            pick(
+                body.alertLevel,
+                body.alert_level,
+                HIGHEST_ALERT_LEVEL,
+            )
+        )
         if alert_level not in (1, 2, 3):
             raise HTTPException(status_code=400, detail="alertLevel must be 1, 2 or 3")
         if alert_type != ALERT_TYPE_THRESHOLD:

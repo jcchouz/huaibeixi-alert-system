@@ -29,13 +29,13 @@ def channel_plan(
     channel: str,
     instrument_id: str,
     *,
-    level3_lower: float | None = None,
-    level3_upper: float | None = None,
+    level1_lower: float | None = None,
+    level1_upper: float | None = None,
     range_min: float | None = 0.0,
     range_max: float | None = 100.0,
 ) -> ChannelPlan:
-    lower = level3_lower if level3_lower is not None else range_min
-    upper = level3_upper if level3_upper is not None else range_max
+    lower = level1_lower if level1_lower is not None else range_min
+    upper = level1_upper if level1_upper is not None else range_max
     base = ((lower or 0.0) + (upper or 0.0)) / 2.0
     return ChannelPlan(
         sensor_no=sensor_no,
@@ -46,8 +46,8 @@ def channel_plan(
         base_value=base,
         amplitude=0.1,
         phase=0.0,
-        level3_lower=level3_lower,
-        level3_upper=level3_upper,
+        level1_lower=level1_lower,
+        level1_upper=level1_upper,
         range_min=range_min,
         range_max=range_max,
     )
@@ -70,12 +70,12 @@ def test_env_bool_parses_supported_values(monkeypatch) -> None:
 
 def test_assign_alert_scenarios_uses_only_existing_threshold_channels() -> None:
     plans = [
-        channel_plan("sensor-a", "x", "instrument-a", level3_upper=8.0),
-        channel_plan("sensor-b", "x", "instrument-a", level3_upper=8.0),
-        channel_plan("sensor-c", "x", "instrument-b", level3_upper=8.0),
-        channel_plan("sensor-d", "x", "instrument-b", level3_upper=8.0),
-        channel_plan("sensor-e", "x", "instrument-c", level3_upper=8.0),
-        channel_plan("sensor-f", "x", "instrument-c", level3_upper=8.0),
+        channel_plan("sensor-a", "x", "instrument-a", level1_upper=8.0),
+        channel_plan("sensor-b", "x", "instrument-a", level1_upper=8.0),
+        channel_plan("sensor-c", "x", "instrument-b", level1_upper=8.0),
+        channel_plan("sensor-d", "x", "instrument-b", level1_upper=8.0),
+        channel_plan("sensor-e", "x", "instrument-c", level1_upper=8.0),
+        channel_plan("sensor-f", "x", "instrument-c", level1_upper=8.0),
     ]
 
     assigned = assign_alert_scenarios(plans)
@@ -100,7 +100,7 @@ def test_threshold_and_oor_targets_respect_real_physical_range() -> None:
         "real-sensor",
         "x",
         "real-instrument",
-        level3_upper=8.0,
+        level1_upper=8.0,
         range_min=0.0,
         range_max=100.0,
     )
@@ -118,10 +118,10 @@ def test_threshold_and_oor_targets_respect_real_physical_range() -> None:
 
 def test_assign_alert_scenarios_keeps_sensor_offline_instrument_online() -> None:
     plans = [
-        channel_plan("sensor-a", "x", "instrument-a", level3_upper=8.0),
-        channel_plan("sensor-a", "y", "instrument-a", level3_upper=8.0),
-        channel_plan("sensor-b", "x", "instrument-b", level3_upper=8.0),
-        channel_plan("sensor-b", "y", "instrument-b", level3_upper=8.0),
+        channel_plan("sensor-a", "x", "instrument-a", level1_upper=8.0),
+        channel_plan("sensor-a", "y", "instrument-a", level1_upper=8.0),
+        channel_plan("sensor-b", "x", "instrument-b", level1_upper=8.0),
+        channel_plan("sensor-b", "y", "instrument-b", level1_upper=8.0),
     ]
 
     assigned = assign_alert_scenarios(plans)
@@ -138,10 +138,10 @@ def test_assign_alert_scenarios_keeps_sensor_offline_instrument_online() -> None
 
 def test_assign_alert_scenarios_respects_macro_switches(monkeypatch) -> None:
     plans = [
-        channel_plan("sensor-a", "x", "instrument-a", level3_upper=8.0),
-        channel_plan("sensor-a", "y", "instrument-a", level3_upper=8.0),
-        channel_plan("sensor-b", "x", "instrument-b", level3_upper=8.0),
-        channel_plan("sensor-b", "y", "instrument-b", level3_upper=8.0),
+        channel_plan("sensor-a", "x", "instrument-a", level1_upper=8.0),
+        channel_plan("sensor-a", "y", "instrument-a", level1_upper=8.0),
+        channel_plan("sensor-b", "x", "instrument-b", level1_upper=8.0),
+        channel_plan("sensor-b", "y", "instrument-b", level1_upper=8.0),
     ]
     monkeypatch.setattr(continuous_simulator, "ENABLE_THRESHOLD_ALERT", True)
     monkeypatch.setattr(continuous_simulator, "ENABLE_STUCK_ALERT", False)

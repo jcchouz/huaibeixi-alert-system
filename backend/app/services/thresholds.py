@@ -260,18 +260,18 @@ class ThresholdService:
         ) -> Tuple[int, float, float]:
             """使用一套阈值评估一个统计桶。"""
             eval_upper, eval_lower = value_max, value_min
-            if eval_upper > thresholds["level1_upper"] or (
-                eval_lower < thresholds["level1_lower"]
-            ):
-                return 1, eval_upper, eval_lower
-            if eval_upper > thresholds["level2_upper"] or (
-                eval_lower < thresholds["level2_lower"]
-            ):
-                return 2, eval_upper, eval_lower
             if eval_upper > thresholds["level3_upper"] or (
                 eval_lower < thresholds["level3_lower"]
             ):
                 return 3, eval_upper, eval_lower
+            if eval_upper > thresholds["level2_upper"] or (
+                eval_lower < thresholds["level2_lower"]
+            ):
+                return 2, eval_upper, eval_lower
+            if eval_upper > thresholds["level1_upper"] or (
+                eval_lower < thresholds["level1_lower"]
+            ):
+                return 1, eval_upper, eval_lower
             return 0, eval_upper, eval_lower
 
         # 分别统计拟调整阈值和当前阈值的命中数量。
@@ -444,18 +444,18 @@ class ThresholdService:
         l3_lower = values.get("level3_lower")
 
         if None not in (l1_upper, l2_upper, l3_upper) and not (
-            float(l1_upper) >= float(l2_upper) >= float(l3_upper)
+            float(l3_upper) >= float(l2_upper) >= float(l1_upper)
         ):
             raise HTTPException(
                 status_code=400,
-                detail=f"上限阈值必须满足 一级上限({l1_upper}) >= 二级上限({l2_upper}) >= 三级上限({l3_upper})",
+                detail=f"上限阈值必须满足 三级上限({l3_upper}) >= 二级上限({l2_upper}) >= 一级上限({l1_upper})",
             )
         if None not in (l1_lower, l2_lower, l3_lower) and not (
-            float(l1_lower) <= float(l2_lower) <= float(l3_lower)
+            float(l3_lower) <= float(l2_lower) <= float(l1_lower)
         ):
             raise HTTPException(
                 status_code=400,
-                detail=f"下限阈值必须满足 一级下限({l1_lower}) <= 二级下限({l2_lower}) <= 三级下限({l3_lower})",
+                detail=f"下限阈值必须满足 三级下限({l3_lower}) <= 二级下限({l2_lower}) <= 一级下限({l1_lower})",
             )
         range_min = values.get("range_min")
         range_max = values.get("range_max")

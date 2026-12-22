@@ -156,7 +156,7 @@ def test_batch_acknowledgement_filters_by_alert_category() -> None:
     assert result["ackedCount"] == 2
 
 
-def test_non_threshold_alert_is_forced_to_level_one() -> None:
+def test_non_threshold_alert_is_forced_to_level_three() -> None:
     repository = FakeAlertRepository()
     service = AlertService(
         repository,  # type: ignore[arg-type]
@@ -172,8 +172,8 @@ def test_non_threshold_alert_is_forced_to_level_one() -> None:
         )
     )
 
-    assert result["alert"]["alert_level"] == 1
-    assert repository.created_payload["alert_level"] == 1
+    assert result["alert"]["alert_level"] == 3
+    assert repository.created_payload["alert_level"] == 3
     assert repository.created_payload["rule_snapshot"] == {
         "alert_type": "传感器离线",
         "rule_id": None,

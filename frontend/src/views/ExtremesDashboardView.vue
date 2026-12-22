@@ -140,9 +140,9 @@
           </span>
         </div>
         <div class="chart-legend-tags">
-          <span class="legend-chip l1">L1红线: {{ activeThresholds.level1Lower ?? '-' }} ~ {{ activeThresholds.level1Upper ?? '-' }}</span>
+          <span class="legend-chip l1">L1黄线: {{ activeThresholds.level1Lower ?? '-' }} ~ {{ activeThresholds.level1Upper ?? '-' }}</span>
           <span class="legend-chip l2">L2橙线: {{ activeThresholds.level2Lower ?? '-' }} ~ {{ activeThresholds.level2Upper ?? '-' }}</span>
-          <span class="legend-chip l3">L3黄线: {{ activeThresholds.level3Lower ?? '-' }} ~ {{ activeThresholds.level3Upper ?? '-' }}</span>
+          <span class="legend-chip l3">L3红线: {{ activeThresholds.level3Lower ?? '-' }} ~ {{ activeThresholds.level3Upper ?? '-' }}</span>
         </div>
       </div>
 
@@ -424,17 +424,17 @@ function renderEnvelopeChart() {
     if (activeThresholds.level1Upper !== null && activeThresholds.level1Upper !== undefined) {
       markLineData.push({
         yAxis: Number(activeThresholds.level1Upper),
-        name: '一级上限(红)',
-        lineStyle: { color: '#ff3b5c', width: 2, type: 'solid' },
-        label: { formatter: 'L1上限: {c}', color: '#ff3b5c' }
+        name: '一级上限(黄)',
+        lineStyle: { color: '#fadb14', width: 1.2, type: 'dotted' },
+        label: { formatter: 'L1上限: {c}', color: '#fadb14' }
       })
     }
     if (activeThresholds.level1Lower !== null && activeThresholds.level1Lower !== undefined) {
       markLineData.push({
         yAxis: Number(activeThresholds.level1Lower),
-        name: '一级下限(红)',
-        lineStyle: { color: '#ff3b5c', width: 2, type: 'solid' },
-        label: { formatter: 'L1下限: {c}', color: '#ff3b5c' }
+        name: '一级下限(黄)',
+        lineStyle: { color: '#fadb14', width: 1.2, type: 'dotted' },
+        label: { formatter: 'L1下限: {c}', color: '#fadb14' }
       })
     }
     if (activeThresholds.level2Upper !== null && activeThresholds.level2Upper !== undefined) {
@@ -456,17 +456,17 @@ function renderEnvelopeChart() {
     if (activeThresholds.level3Upper !== null && activeThresholds.level3Upper !== undefined) {
       markLineData.push({
         yAxis: Number(activeThresholds.level3Upper),
-        name: '三级上限(黄)',
-        lineStyle: { color: '#fadb14', width: 1.2, type: 'dotted' },
-        label: { formatter: 'L3上限: {c}', color: '#fadb14' }
+        name: '三级上限(红)',
+        lineStyle: { color: '#ff3b5c', width: 2, type: 'solid' },
+        label: { formatter: 'L3上限: {c}', color: '#ff3b5c' }
       })
     }
     if (activeThresholds.level3Lower !== null && activeThresholds.level3Lower !== undefined) {
       markLineData.push({
         yAxis: Number(activeThresholds.level3Lower),
-        name: '三级下限(黄)',
-        lineStyle: { color: '#fadb14', width: 1.2, type: 'dotted' },
-        label: { formatter: 'L3下限: {c}', color: '#fadb14' }
+        name: '三级下限(红)',
+        lineStyle: { color: '#ff3b5c', width: 2, type: 'solid' },
+        label: { formatter: 'L3下限: {c}', color: '#ff3b5c' }
       })
     }
   }
@@ -735,9 +735,9 @@ onBeforeUnmount(() => {
 }
 
 .legend-chip.l1 {
-  background: rgba(255, 59, 92, 0.14);
-  color: #ff3b5c;
-  border: 1px solid rgba(255, 59, 92, 0.4);
+  background: rgba(250, 219, 20, 0.14);
+  color: #fadb14;
+  border: 1px solid rgba(250, 219, 20, 0.4);
 }
 
 .legend-chip.l2 {
@@ -747,9 +747,9 @@ onBeforeUnmount(() => {
 }
 
 .legend-chip.l3 {
-  background: rgba(250, 219, 20, 0.14);
-  color: #fadb14;
-  border: 1px solid rgba(250, 219, 20, 0.4);
+  background: rgba(255, 59, 92, 0.14);
+  color: #ff3b5c;
+  border: 1px solid rgba(255, 59, 92, 0.4);
 }
 
 .envelope-chart-box {

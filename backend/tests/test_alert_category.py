@@ -48,6 +48,8 @@ def test_enriched_alert_contains_category_and_label() -> None:
 
     assert enriched["alert_category"] == ALERT_CATEGORY_DEVICE
     assert enriched["alert_category_label"] == "设备预警"
+    assert enriched["level_label"] == "三级红色预警"
+    assert enriched["severity"] == 3
 
 
 class RecordingAlertRepository:

@@ -57,10 +57,10 @@ INSERT_BATCH = 20000
 # (小写 sensor_no, channel) -> {窗口序号: 场景配置}
 ANOMALIES: Dict[Tuple[str, str], Dict[int, Dict[str, Any]]] = {
     ("wy-sj-01", "x"): {
-        0: {"mode": "band", "lo": 36.5, "hi": 37.5},     # 三级黄色预警
+        0: {"mode": "band", "lo": 36.5, "hi": 37.5},     # 一级黄色预警
         1: {"mode": "band", "lo": 39.5, "hi": 40.5},     # 升级为二级橙色预警
-        2: {"mode": "band", "lo": 43.5, "hi": 44.5},     # 升级为一级红色预警
-        3: {"mode": "band", "lo": 28.0, "hi": 34.0},     # 回到三级阈值内，模拟恢复
+        2: {"mode": "band", "lo": 43.5, "hi": 44.5},     # 升级为三级红色预警
+        3: {"mode": "band", "lo": 28.0, "hi": 34.0},     # 回到一级阈值内，模拟恢复
     },
     ("wy-sj-01", "y"): {0: {"mode": "const", "v": 30.0}},   # 传感器死值
     ("zd-wg-01", "x"): {1: {"mode": "skip"}, 2: {"mode": "skip"}},   # 传感器离线
@@ -69,8 +69,8 @@ ANOMALIES: Dict[Tuple[str, str], Dict[int, Dict[str, Any]]] = {
     ("zd-wg-01", "z"): {1: {"mode": "skip"}, 2: {"mode": "skip"}},   # 采集仪离线
     ("test-007", ""): {1: {"mode": "skip"}, 2: {"mode": "skip"}},    # 采集仪离线
     ("wlg-10", ""): {
-        1: {"mode": "band", "lo": -260.0, "hi": -255.0},  # 低于三级下限
-        2: {"mode": "band", "lo": -330.0, "hi": -322.0},  # 超物理量程且低于一级下限
+        1: {"mode": "band", "lo": -260.0, "hi": -255.0},  # 低于一级下限
+        2: {"mode": "band", "lo": -330.0, "hi": -322.0},  # 超物理量程且低于三级下限
     },
     ("yb-sx01-a", "stress"): {0: {"mode": "pairs", "points": [(0.0, 0.0), (1.0, 0.0), (5.0, 0.0)]}},  # 采样间隔异常
 }
@@ -79,14 +79,14 @@ ANOMALIES: Dict[Tuple[str, str], Dict[int, Dict[str, Any]]] = {
 # 采集仪级预警的唯一键使用采集仪 id，而不是传感器编号，
 # 因此会在 ``phase_verify`` 中动态加入预期结果。
 EXPECTED_ALERTS: List[Tuple[str, int, int]] = [
-    ("wy-sj-01:x:阈值超限", 0, 1),
-    ("wy-sj-01:y:传感器死值", 0, 1),
-    ("zd-wg-01:x:传感器离线", 0, 1),
-    ("zd-wg-01:y:传感器离线", 0, 1),
-    ("zd-wg-01:z:传感器离线", 0, 1),
-    ("test-007::传感器离线", 0, 1),
-    ("wlg-10::阈值超限", 0, 1),
-    ("wlg-10::超物理量程", 0, 1),
+    ("wy-sj-01:x:阈值超限", 0, 3),
+    ("wy-sj-01:y:传感器死值", 0, 3),
+    ("zd-wg-01:x:传感器离线", 0, 3),
+    ("zd-wg-01:y:传感器离线", 0, 3),
+    ("zd-wg-01:z:传感器离线", 0, 3),
+    ("test-007::传感器离线", 0, 3),
+    ("wlg-10::阈值超限", 0, 3),
+    ("wlg-10::超物理量程", 0, 3),
 ]
 
 DAQ_SENSOR = "zd-wg-01"
@@ -103,9 +103,9 @@ def rule_key(rule: Dict[str, Any]) -> Tuple[str, str]:
 
 
 def normal_band(rule: Dict[str, Any]) -> Tuple[float, float]:
-    """返回位于三级阈值内的正常信号中心值和幅值。"""
-    lo = rule.get("level3_lower")
-    hi = rule.get("level3_upper")
+    """返回位于一级阈值内的正常信号中心值和幅值。"""
+    lo = rule.get("level1_lower")
+    hi = rule.get("level1_upper")
     lo = float(lo) if lo is not None else 0.0
     hi = float(hi) if hi is not None else 1.0
     if hi <= lo:

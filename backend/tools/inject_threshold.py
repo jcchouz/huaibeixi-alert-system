@@ -212,7 +212,7 @@ def target_value(
             f"未配置 level{level}_{direction}，请用 --value 显式指定注入值。"
         )
 
-    more_severe = bounds.get(level - 1) if level > 1 else None
+    more_severe = bounds.get(level + 1) if level < 3 else None
     margin = max(abs(boundary) * 0.02, 0.1)
     if direction == "upper":
         if more_severe is not None and more_severe > boundary:
@@ -238,9 +238,9 @@ def target_value(
 
 
 def normal_value(rule: ThresholdRule) -> float:
-    """返回一个位于三级阈值以内、可用于重置连续命中状态的正常值。"""
-    lows = [v for v in (rule.lower.get(3), rule.physical_min) if v is not None]
-    highs = [v for v in (rule.upper.get(3), rule.physical_max) if v is not None]
+    """返回一个位于一级阈值以内、可用于重置连续命中状态的正常值。"""
+    lows = [v for v in (rule.lower.get(1), rule.physical_min) if v is not None]
+    highs = [v for v in (rule.upper.get(1), rule.physical_max) if v is not None]
     low = max(lows) if lows else None
     high = min(highs) if highs else None
     if low is not None and high is not None and high >= low:

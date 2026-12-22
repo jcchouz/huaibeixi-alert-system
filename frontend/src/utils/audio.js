@@ -1,5 +1,5 @@
 // Web Audio API Synthesized Industrial SHM Alarm Sound Engine
-// Different acoustic signatures for Level 1 (Red Urgent), Level 2 (Orange Important), Level 3 (Yellow General)
+// Different acoustic signatures: Level 3 (Red Urgent), Level 2 (Orange Important), Level 1 (Yellow General)
 
 const MUTE_STORAGE_KEY = 'shm_alert_sound_muted'
 
@@ -38,7 +38,7 @@ class AlertAudioEngine {
 
   /**
    * Play synthesized industrial alarm tone according to alert_level (1, 2, 3)
-   * @param {number} level - 1 (Red Urgent), 2 (Orange Important), 3 (Yellow General)
+   * @param {number} level - 3 (Red Urgent), 2 (Orange Important), 1 (Yellow General)
    * @param {boolean} force - Play even if muted (for manual test button when user explicitly tests audio)
    */
   playAlertBeep(level = 1, force = false) {
@@ -49,8 +49,8 @@ class AlertAudioEngine {
 
       const now = ctx.currentTime
 
-      if (Number(level) === 1) {
-        // Level 1 Red Urgent: High-priority 3-pulse dual-frequency industrial siren (880Hz <-> 1174Hz)
+      if (Number(level) === 3) {
+        // Level 3 Red Urgent: High-priority 3-pulse dual-frequency industrial siren (880Hz <-> 1174Hz)
         const pulses = [
           { start: 0.0, dur: 0.14, freqA: 880, freqB: 1180 },
           { start: 0.18, dur: 0.14, freqA: 880, freqB: 1180 },
@@ -94,7 +94,7 @@ class AlertAudioEngine {
           osc.stop(now + p.start + p.dur + 0.01)
         })
       } else {
-        // Level 3 Yellow General: Crisp single sonar chime (523.25Hz C5)
+        // Level 1 Yellow General: Crisp single sonar chime (523.25Hz C5)
         const osc = ctx.createOscillator()
         const gain = ctx.createGain()
         osc.type = 'sine'

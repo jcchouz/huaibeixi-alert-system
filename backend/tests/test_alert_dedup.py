@@ -119,6 +119,7 @@ def test_alert_function_is_written_to_new_and_existing_incidents() -> None:
         if "UPDATE public.t_alert_record" in sql
     )
     assert "alert_function = COALESCE(%s, alert_function)" in update_sql
+    assert "alert_level = GREATEST(alert_level, %s)" in update_sql
     assert update_params is not None
     assert update_params[1] == 2
 

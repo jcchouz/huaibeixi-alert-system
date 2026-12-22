@@ -239,8 +239,8 @@ def run(args: argparse.Namespace) -> int:
                     f"PUT /api/thresholds/{str(tid)[:8]}.. updates threshold",
                     f"{st} {str(upd)[:180]}")
             st_bad, _ = http("PUT", f"/api/thresholds/{tid}",
-                             {"level1_upper": 1.0, "level2_upper": 5.0, "level3_upper": 9.0})
-            c.check(st_bad == 400, "PUT threshold rejects invalid L1<L2<L3 ordering", f"got {st_bad}")
+                             {"level1_upper": 9.0, "level2_upper": 5.0, "level3_upper": 1.0})
+            c.check(st_bad == 400, "PUT threshold rejects invalid L3<L2<L1 ordering", f"got {st_bad}")
 
             st, batch = http("POST", "/api/thresholds/batch-update",
     {"threshold_ids": [tid]})
@@ -253,9 +253,9 @@ def run(args: argparse.Namespace) -> int:
         # ---------- simulate dry-run ----------
         st, sim = http("POST", "/api/thresholds/simulate",
                        {"sensor_no": "wy-sj-01", "channel": "x",
-                        "level1_upper": 42.0, "level1_lower": -45.0,
+                        "level1_upper": 35.0, "level1_lower": -39.0,
                         "level2_upper": 39.0, "level2_lower": -42.0,
-                        "level3_upper": 35.0, "level3_lower": -39.0})
+                        "level3_upper": 42.0, "level3_lower": -45.0})
         c.check(st == 200 and isinstance(sim, dict) and len(sim) > 0,
                 "POST /api/thresholds/simulate (dry-run) returns comparison",
                 f"{st} keys={list(sim)[:10] if isinstance(sim, dict) else sim}")

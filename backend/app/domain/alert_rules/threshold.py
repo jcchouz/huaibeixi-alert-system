@@ -44,11 +44,11 @@ class ThresholdAlertRule:
     ) -> Tuple[Optional[int], Optional[float], Optional[float]]:
         """返回单个值命中的最高严重等级及其数值和限值。
 
-        等级数值越小表示越严重。上下限判断均使用严格不等号，因此数值等于
+        等级数值越大表示越严重。上下限判断均使用严格不等号，因此数值等于
         限值时不视为超限。
         """
-        # 按等级从高到低依次匹配，首个命中的等级即为当前值的最高严重等级。
-        for level in (1, 2, 3):
+        # 按严重程度从高到低依次匹配，首个命中的等级即为当前值的最高严重等级。
+        for level in (3, 2, 1):
             upper = rule.get(f"level{level}_upper")
             if upper is not None and eval_upper > float(upper):
                 return level, eval_upper, float(upper)
@@ -111,7 +111,7 @@ class ThresholdAlertRule:
             if started_at is None:
                 started_at = sample_time
             # 同一连续命中区间内保留最严重的等级；同等级时保留首次出现的样本。
-            if run_best_level is None or level < run_best_level:
+            if run_best_level is None or level > run_best_level:
                 run_best_level = level
                 run_best_value = eval_value
                 run_best_limit = float(limit or eval_value)
@@ -163,7 +163,7 @@ class ThresholdAlertRule:
             active_level = (
                 level
                 if previous_level_value is None
-                else min(previous_level_value, level)
+                else max(previous_level_value, level)
             )
             state_updates.update(
                 {
@@ -177,7 +177,7 @@ class ThresholdAlertRule:
             if (
                 not previous_active
                 or previous_level_value is None
-                or level < previous_level_value
+                or level > previous_level_value
             ):
                 trigger = AlertTrigger(
                     alert_type=self.alert_type,

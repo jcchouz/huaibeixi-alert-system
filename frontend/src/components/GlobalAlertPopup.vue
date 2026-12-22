@@ -82,7 +82,7 @@
             </el-button>
             <el-button
               size="small"
-              :type="item.alert_level === 1 ? 'danger' : item.alert_level === 2 ? 'warning' : 'primary'"
+              :type="item.alert_level === 3 ? 'danger' : item.alert_level === 2 ? 'warning' : 'primary'"
               :loading="item.acking"
               @click="handleQuickAck(item)"
             >
@@ -156,9 +156,9 @@ function emitStatus() {
 
 function formatSeverityBadge(level) {
   const lvl = Number(level)
-  if (lvl === 1) return '一级预警 (红色紧急)'
+  if (lvl === 3) return '三级预警 (红色最严重)'
   if (lvl === 2) return '二级预警 (橙色重要)'
-  if (lvl === 3) return '三级预警 (黄色一般)'
+  if (lvl === 1) return '一级预警 (黄色一般)'
   return '未知等级'
 }
 
@@ -378,7 +378,7 @@ defineExpose({
   transition: all 0.28s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.industrial-alarm-toast.alarm-level-1 {
+.industrial-alarm-toast.alarm-level-3 {
   border: 1.5px solid #ff3b5c;
   box-shadow: 0 10px 30px rgba(255, 59, 92, 0.32), inset 0 0 18px rgba(255, 59, 92, 0.12);
 }
@@ -388,7 +388,7 @@ defineExpose({
   box-shadow: 0 10px 30px rgba(255, 143, 31, 0.26), inset 0 0 14px rgba(255, 143, 31, 0.1);
 }
 
-.industrial-alarm-toast.alarm-level-3 {
+.industrial-alarm-toast.alarm-level-1 {
   border: 1.5px solid #fadb14;
   box-shadow: 0 10px 26px rgba(250, 219, 20, 0.2);
 }
@@ -420,7 +420,7 @@ defineExpose({
   color: #fff;
 }
 
-.pill-l1 {
+.pill-l3 {
   background: linear-gradient(90deg, #e11d48, #ff3b5c);
   box-shadow: 0 0 10px rgba(255, 59, 92, 0.5);
 }
@@ -429,7 +429,7 @@ defineExpose({
   background: linear-gradient(90deg, #d97706, #ff8f1f);
 }
 
-.pill-l3 {
+.pill-l1 {
   background: linear-gradient(90deg, #ca8a04, #eab308);
   color: #0f172a;
 }

@@ -124,9 +124,9 @@ def test_threshold_rule_uses_frequency_based_sample_count() -> None:
     first_ts = datetime(2026, 10, 23, 12, 0, 0)
     rule = {
         "frequency_hz": 50.0,
-        "level1_upper": 10.0,
+        "level1_upper": 6.0,
         "level2_upper": 8.0,
-        "level3_upper": 6.0,
+        "level3_upper": 10.0,
         "threshold_streak_count": 0,
         "threshold_condition_active": False,
         "threshold_confirm_samples": 150,
@@ -159,15 +159,33 @@ def test_threshold_rule_uses_frequency_based_sample_count() -> None:
     assert at_target.trigger is not None
 
 
+def test_threshold_level_three_is_the_most_severe_match() -> None:
+    rule = {
+        "level1_upper": 6.0,
+        "level2_upper": 8.0,
+        "level3_upper": 10.0,
+        "level1_lower": -6.0,
+        "level2_lower": -8.0,
+        "level3_lower": -10.0,
+    }
+
+    assert ThresholdAlertRule.sample_level(rule, 7.0)[0] == 1
+    assert ThresholdAlertRule.sample_level(rule, 9.0)[0] == 2
+    assert ThresholdAlertRule.sample_level(rule, 11.0)[0] == 3
+    assert ThresholdAlertRule.sample_level(rule, -7.0)[0] == 1
+    assert ThresholdAlertRule.sample_level(rule, -9.0)[0] == 2
+    assert ThresholdAlertRule.sample_level(rule, -11.0)[0] == 3
+
+
 @pytest.mark.parametrize(
     ("rule_instance", "rule", "samples", "active_field"),
     [
         (
             ThresholdAlertRule(),
             {
-                "level1_upper": 30.0,
+                "level1_upper": 10.0,
                 "level2_upper": 20.0,
-                "level3_upper": 10.0,
+                "level3_upper": 30.0,
                 "level1_lower": None,
                 "level2_lower": None,
                 "level3_lower": None,

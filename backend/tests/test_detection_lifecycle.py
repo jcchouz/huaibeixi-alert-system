@@ -41,6 +41,36 @@ def test_force_refresh_updates_existing_same_level_alert() -> None:
     assert len(triggered) == 1
 
 
+def test_lower_severity_does_not_downgrade_an_existing_alert() -> None:
+    engine = AlertAnalyticsEngine()
+    key = engine._alert_key("sensor-1", "x", ALERT_TYPE_THRESHOLD)
+    existing = {"id": "alert-old", "alert_level": 3}
+    active_map = {key: existing}
+    calls: list[dict[str, Any]] = []
+
+    def fake_upsert(cur: Any, **kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        return {"id": "alert-old", **kwargs}
+
+    engine._upsert_alert_incident = fake_upsert  # type: ignore[method-assign]
+    result = engine._apply_condition(
+        object(),
+        active_map,
+        [],
+        rule={"id": "threshold-1"},
+        sensor_no="sensor-1",
+        channel="x",
+        alert_type=ALERT_TYPE_THRESHOLD,
+        active=True,
+        alert_level=1,
+        trigger_val=7.0,
+        fire_time=datetime(2026, 10, 21, 12, 0, 0),
+    )
+
+    assert result is existing
+    assert calls == []
+
+
 def test_offline_alert_uses_force_refresh_for_new_incident() -> None:
     engine = AlertAnalyticsEngine()
     key = engine.make_key("sensor-1", "x")

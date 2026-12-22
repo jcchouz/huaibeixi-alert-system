@@ -88,8 +88,8 @@ class ChannelPlan:
     amplitude: float
     # 主波形初始相位，单位为弧度；按传感器和通道稳定生成，用于错开各通道波形。
     phase: float
-    level3_lower: float | None
-    level3_upper: float | None
+    level1_lower: float | None
+    level1_upper: float | None
     range_min: float | None
     range_max: float | None
 
@@ -100,12 +100,12 @@ def plan_key(plan: ChannelPlan) -> tuple[str, str]:
 
 
 def threshold_target(plan: ChannelPlan) -> tuple[float, float] | None:
-    """生成位于三级阈值外、物理量程内的波形中心和振幅。"""
-    # 判断该通道是否有可用的三级阈值，并计算一个能让波形中心越过阈值、同时仍处于物理量程内的基准值和振幅。
+    """生成位于一级阈值外、物理量程内的波形中心和振幅。"""
+    # 一级是内层阈值；波形越过一级后仍可能继续命中级和三级阈值。
     candidates: list[tuple[float, float]] = []
 
-    if plan.level3_upper is not None:
-        upper = plan.level3_upper
+    if plan.level1_upper is not None:
+        upper = plan.level1_upper
         boundary = plan.range_max
         if boundary is not None and math.isfinite(boundary):
             span = boundary - upper
@@ -114,8 +114,8 @@ def threshold_target(plan: ChannelPlan) -> tuple[float, float] | None:
         if span > 0:
             candidates.append((upper + span * 0.5, span * 0.15))
 
-    if plan.level3_lower is not None:
-        lower = plan.level3_lower
+    if plan.level1_lower is not None:
+        lower = plan.level1_lower
         boundary = plan.range_min
         if boundary is not None and math.isfinite(boundary):
             span = lower - boundary
@@ -202,7 +202,7 @@ def assign_alert_scenarios(plans: list[ChannelPlan]) -> list[ChannelPlan]:
             return None
         return min(candidates, key=lambda item: plan_key(assigned[item]))
 
-    # 模拟预警（阈值超限）：选一个存在三级阈值的真实通道，
+    # 模拟预警（阈值超限）：选一个存在一级阈值的真实通道，
     # 让波形中心越过阈值，但振幅仍控制在物理量程内。
     threshold_index = (
         first_available(lambda plan: threshold_target(plan) is not None)
@@ -257,7 +257,7 @@ def load_channel_plans() -> list[ChannelPlan]:
     """加载阈值和传感器元数据，并生成模拟计划。"""
     query = """
         SELECT t.sensor_no, COALESCE(t.channel, '') AS channel,
-               t.level3_lower, t.level3_upper, t.range_min, t.range_max,
+               t.level1_lower, t.level1_upper, t.range_min, t.range_max,
                s.frequency, s.instrument_id
         FROM public.t_alert_threshold t
         LEFT JOIN public.t_sensor s
@@ -274,8 +274,8 @@ def load_channel_plans() -> list[ChannelPlan]:
     for (
         sensor_no,
         channel,
-        level3_lower,
-        level3_upper,
+        level1_lower,
+        level1_upper,
         range_min,
         range_max,
         frequency,
@@ -285,8 +285,8 @@ def load_channel_plans() -> list[ChannelPlan]:
         channel_key = str(channel or "").strip()
         sample_rate = parse_frequency_hz(frequency)
 
-        lower = float(level3_lower) if level3_lower is not None else None
-        upper = float(level3_upper) if level3_upper is not None else None
+        lower = float(level1_lower) if level1_lower is not None else None
+        upper = float(level1_upper) if level1_upper is not None else None
         minimum = float(range_min) if range_min is not None else float("-inf")
         maximum = float(range_max) if range_max is not None else float("inf")
         safe_lower = max(lower, minimum) if lower is not None else minimum
@@ -312,8 +312,8 @@ def load_channel_plans() -> list[ChannelPlan]:
                 base_value=base_value,
                 amplitude=amplitude,
                 phase=phase,
-                level3_lower=lower,
-                level3_upper=upper,
+                level1_lower=lower,
+                level1_upper=upper,
                 range_min=float(range_min) if range_min is not None else None,
                 range_max=float(range_max) if range_max is not None else None,
             )

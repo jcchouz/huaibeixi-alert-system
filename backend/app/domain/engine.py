@@ -15,6 +15,11 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 from psycopg2.extras import Json, execute_values
 
 from app.core.serialization import serialize_row, serialize_val
+from app.domain.alert_levels import (
+    alert_level_info,
+    is_more_severe,
+    normalize_alert_level,
+)
 from app.domain.alert_rules import (
     AlertRuleRegistry,
     DaqOfflineRule,
@@ -621,13 +626,7 @@ class AlertAnalyticsEngine:
             position = sm.get("position") or rule.get("position") or "-"
 
         # 为前端和 API 增加级别名称、颜色和可排序严重程度。
-        lvl = int(d.get("alert_level") or 3)
-        level_map = {
-            1: {"label": "一级红色报警", "tag": "L1", "color": "#ef4444", "severity": 3},
-            2: {"label": "二级橙色报警", "tag": "L2", "color": "#f97316", "severity": 2},
-            3: {"label": "三级黄色预警", "tag": "L3", "color": "#eab308", "severity": 1},
-        }
-        lvl_info = level_map.get(lvl, level_map[3])
+        lvl_info = alert_level_info(d.get("alert_level"))
 
         status_code = int(d.get("alert_status") if d.get("alert_status") is not None else 0)
         status_map = {
@@ -680,7 +679,7 @@ class AlertAnalyticsEngine:
         的记录视为同一条活动事件：
 
         - 已存在：执行 UPDATE，seq 重新取号、alert_level 取更严重的一侧
-          （``LEAST``，1 级最严重），不新增行；
+          （``GREATEST``，3 级最严重），不新增行；
         - 不存在：INSERT 一条 status=0 的新事件，并分配新的轮询 seq。
 
         查询使用 ``FOR UPDATE`` 兜住并发实例同时写入的情况；
@@ -715,7 +714,7 @@ class AlertAnalyticsEngine:
                     alert_category = %s,
                     alert_function = COALESCE(%s, alert_function),
                     threshold_id = COALESCE(%s, threshold_id),
-                    alert_level = LEAST(alert_level, %s),
+                    alert_level = GREATEST(alert_level, %s),
                     trigger_val = %s
                 WHERE id = %s
                 RETURNING *
@@ -867,7 +866,7 @@ class AlertAnalyticsEngine:
 
         判定顺序：
           1. 条件未成立（active=False）或该类预警开关关闭 -> 直接返回 None；
-          2. 已存在同键活动事件且新级别不更严重（级别数字 >= 原级别）
+          2. 已存在同键活动事件且新级别不更严重（级别数字 <= 原级别）
              -> 返回原事件，不写库；
           3. 其余情况（首次命中、级别升级）-> 交给 _upsert_alert_incident()
              执行 INSERT 或 UPDATE。
@@ -880,8 +879,8 @@ class AlertAnalyticsEngine:
         key = self._alert_key(sensor_no, channel, alert_type)
         existing = active_map.get(key)
         if existing is not None:
-            existing_level = int(existing.get("alert_level") or 99)
-            if alert_level >= existing_level and not force_refresh:
+            existing_level = normalize_alert_level(existing.get("alert_level"))
+            if not is_more_severe(alert_level, existing_level) and not force_refresh:
                 return existing
         alert = self._upsert_alert_incident(
             cur,

@@ -11,6 +11,8 @@ from app.domain.alert_types import (
     ALERT_TYPE_THRESHOLD,
 )
 from tools.stress_real_alerts import (
+    RealChannel,
+    expected_alerts,
     floor_statistics_boundary,
     verify_health,
     verify_statistics,
@@ -98,3 +100,35 @@ def test_floor_statistics_boundary_aligns_to_natural_window() -> None:
         datetime(2026, 10, 29, 17, 29, 59),
         10,
     ) == datetime(2026, 10, 29, 17, 20)
+
+
+def test_non_threshold_stress_alerts_expect_level_three() -> None:
+    channel = RealChannel(
+        sensor_no="real-sensor",
+        channel="x",
+        frequency_hz=1.0,
+        instrument_id="real-instrument",
+        physical_min=-10.0,
+        physical_max=10.0,
+        normal_value=0.0,
+        threshold_value=9.0,
+        threshold_level=3,
+        extreme_value=11.0,
+        threshold_samples=3,
+        oor_samples=3,
+        stuck_samples=3,
+        offline_timeout_ms=5000.0,
+    )
+
+    alerts = expected_alerts([channel])
+
+    assert {
+        item.alert_type: item.level
+        for item in alerts
+        if item.alert_type != ALERT_TYPE_THRESHOLD
+    } == {
+        ALERT_TYPE_OOR: 3,
+        ALERT_TYPE_STUCK: 3,
+        ALERT_TYPE_OFFLINE: 3,
+        ALERT_TYPE_DAQ_OFFLINE: 3,
+    }

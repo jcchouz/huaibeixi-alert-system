@@ -88,7 +88,7 @@
         <el-table-column prop="seq" label="序号" width="70" align="center" />
         <el-table-column label="等级" width="80" align="center">
           <template #default="{ row }">
-            <el-tag :type="row.alert_level === 1 ? 'danger' : row.alert_level === 2 ? 'warning' : 'info'">
+            <el-tag :type="row.alert_level === 3 ? 'danger' : row.alert_level === 2 ? 'warning' : 'info'">
               L{{ row.alert_level }}
             </el-tag>
           </template>
@@ -204,9 +204,9 @@
         </el-form-item>
         <el-form-item label="预警等级">
           <el-radio-group v-model="createForm.alert_level">
-            <el-radio-button :value="1">一级</el-radio-button>
-            <el-radio-button :value="2">二级</el-radio-button>
-            <el-radio-button :value="3">三级</el-radio-button>
+            <el-radio-button :value="3">三级（最严重）</el-radio-button>
+            <el-radio-button :value="2">二级（重要）</el-radio-button>
+            <el-radio-button :value="1">一级（一般）</el-radio-button>
           </el-radio-group>
         </el-form-item>
         <el-form-item label="触发值">
@@ -310,7 +310,7 @@ const createForm = reactive({
   sensor_no: 'sensor-01',
   channel: 'channel-a',
   alert_type: '阈值超限',
-  alert_level: 1,
+  alert_level: 3,
   trigger_val: -11.2
 })
 const handleForm = reactive({

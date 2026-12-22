@@ -48,9 +48,9 @@ def test_multirange_sensor_matches_physical_quantity(
 def test_threshold_confirmation_uses_sample_count_not_elapsed_time() -> None:
     rule = {
         "frequency_hz": 1.0,
-        "level1_upper": 10.0,
+        "level1_upper": 6.0,
         "level2_upper": 8.0,
-        "level3_upper": 6.0,
+        "level3_upper": 10.0,
     }
     first_ts = datetime(2026, 10, 19, 10, 0, 0)
     samples = [
@@ -94,9 +94,9 @@ def test_threshold_required_sample_count_uses_sensor_frequency(
 def test_threshold_at_50_hz_requires_150_consecutive_samples() -> None:
     rule = {
         "frequency_hz": 50.0,
-        "level1_upper": 10.0,
+        "level1_upper": 6.0,
         "level2_upper": 8.0,
-        "level3_upper": 6.0,
+        "level3_upper": 10.0,
     }
     first_ts = datetime(2026, 10, 19, 10, 0, 0)
     samples = [
@@ -196,9 +196,9 @@ def test_confirm_sample_count_uses_rule_frequency(
 
 def test_threshold_streak_continues_across_windows() -> None:
     rule = {
-        "level1_upper": 10.0,
+        "level1_upper": 6.0,
         "level2_upper": 8.0,
-        "level3_upper": 6.0,
+        "level3_upper": 10.0,
     }
     first_ts = datetime(2026, 10, 19, 10, 0, 0)
     samples = [
@@ -232,7 +232,7 @@ def test_threshold_streak_continues_across_windows() -> None:
     assert count == 3
     assert active is True
     assert snapshot is not None
-    assert snapshot[0] == 3
+    assert snapshot[0] == 1
 
 
 def test_stuck_streak_requires_configured_sample_count() -> None:
@@ -259,9 +259,9 @@ def test_stuck_streak_requires_configured_sample_count() -> None:
 
 def test_sample_interval_does_not_break_threshold_streak() -> None:
     rule = {
-        "level1_upper": 10.0,
+        "level1_upper": 6.0,
         "level2_upper": 8.0,
-        "level3_upper": 6.0,
+        "level3_upper": 10.0,
     }
     previous_ts = datetime(2026, 10, 19, 10, 0, 0)
 
